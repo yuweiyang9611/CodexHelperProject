@@ -59,7 +59,7 @@ internal static class UsageHistoryProjection
         // Recheck the projection boundary as well as the reader boundary. A
         // workspace-specific snapshot cannot be explained by another workspace
         // or a source whose workspace is unknown.
-        var scoped = entries.Where(e => WorkspaceScope.Contains(workspace, e.Workspace)).ToArray();
+        var scoped = MergeWorktrees(entries.Where(e => WorkspaceScope.Contains(workspace, e.Workspace)).ToArray());
         var measured = scoped.GroupBy(e => e.Date).ToDictionary(g => g.Key, g => g.ToArray());
         var legacy = old.Where(day => !measured.TryGetValue(day.Date, out var rows)
             || day.Tokens.VisibleTotalTokens > rows.Sum(row => row.Tokens.VisibleTotalTokens)).ToDictionary(day => day.Date);
@@ -124,6 +124,23 @@ internal static class UsageHistoryProjection
             Period(d => d.Year == today.Year && d.Month == today.Month && d <= today, includeMissingRateByModel: true), Period(_ => true)), days,
             models.OrderByDescending(e => e.Tokens).ToArray(), projects.OrderByDescending(e => e.Tokens).ToArray(),
             new(retained, conflicts, legacy.Count), analysis);
+    }
+
+    internal static Func<string?, string?> WorktreeResolver(IEnumerable<string?> workspaces) =>
+        WorktreeProjects.Resolver(workspaces, GitWorktrees.MainRepositoryOf);
+
+    /// <summary>
+    /// Usage recorded in a T3 Code worktree counts toward the project it was checked out
+    /// from. The worktree's branch is dropped so a short-lived task branch does not become
+    /// the branch shown for the project.
+    /// </summary>
+    private static AttributedUsage[] MergeWorktrees(AttributedUsage[] entries)
+    {
+        if (!entries.Any(e => WorktreeProjects.IsWorktree(e.Workspace))) return entries;
+        var resolve = WorktreeResolver(entries.Select(e => e.Workspace));
+        return entries.Select(e => resolve(e.Workspace) is { } project && !ReferenceEquals(project, e.Workspace)
+            ? e with { Workspace = project, Branch = null }
+            : e).ToArray();
     }
 
     internal static UsageAnalysisData BuildAnalysis(IEnumerable<AttributedUsage> entries,

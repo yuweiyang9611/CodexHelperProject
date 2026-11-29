@@ -252,6 +252,34 @@ public sealed class UsageAnalysisAvailabilityTests : IDisposable
     }
 
     [Fact]
+    public void WorktreeUsageCountsTowardItsProject()
+    {
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        var main = Path.Combine(_root, "repos", "App");
+        var removed = Path.Combine(_root, ".t3", "worktrees", "App", "t3-removed");
+        // An existing checkout names its repository itself, even when the name alone would not.
+        var other = Path.Combine(_root, "repos", "Renamed");
+        var existing = Path.Combine(_root, ".t3", "worktrees", "Elsewhere", "t3-live");
+        Directory.CreateDirectory(existing);
+        File.WriteAllText(Path.Combine(existing, ".git"),
+            $"gitdir: {other.Replace('\\', '/')}/.git/worktrees/t3-live\n");
+        AttributedUsage Row(string session, string workspace, long tokens, string branch) =>
+            new(session, workspace, today, "model-z", new(tokens, 0, 0, 0, tokens), 1, branch);
+
+        var projection = UsageHistoryProjection.Build([
+            Row("a", main, 100, "main"),
+            Row("b", removed, 40, "t3/task"),
+            Row("c", Path.Combine(removed, "docs"), 5, "t3/task"),
+            Row("d", existing, 7, "t3/other")
+        ], [], null, DataQuality.Detailed, [Rate], true, 0, 0);
+
+        (string, long, int, string?)[] expected =
+            [(main, 140, 2, "main"), (other, 7, 1, null), (Path.Combine(main, "docs"), 5, 1, null)];
+        Assert.Equal(expected, projection.Projects.Select(p => (p.FullPath!, p.Tokens, p.ThreadCount, p.Branch)));
+        Assert.DoesNotContain(projection.AnalysisData.Entries, entry => WorktreeProjects.IsWorktree(entry.Project));
+    }
+
+    [Fact]
     public void MonthMissingRates_GroupKnownUnpricedModelsAcrossSessionsWithinMonthToDate()
     {
         var today = DateOnly.FromDateTime(DateTime.Now);

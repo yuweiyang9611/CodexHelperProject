@@ -95,6 +95,29 @@ public sealed class CombinedRuntimeSummaryTests
     }
 
     [Fact]
+    public void WorktreeRowsJoinTheProjectAnotherRuntimeIdentifies()
+    {
+        var epoch = DateTimeOffset.UnixEpoch;
+        const string main = @"D:\Workspace\App";
+        const string worktree = @"C:\Users\demo\.t3\worktrees\App\t3-1234";
+        ProjectUsage Row(string path, int tokens, string? branch, int hours) =>
+            new(path, Path.GetFileName(path), path, tokens, 1, epoch.AddHours(hours), branch, 10, DataQuality.Detailed);
+        // Codex only ever ran in the removed worktree, so it could not name the project itself.
+        var codex = Read(AgentRuntime.Codex);
+        codex = codex with { Snapshot = codex.Snapshot with { Projects = [Row(worktree, 40, "t3/task", 5), Row(worktree + @"\docs", 3, "t3/task", 1)] } };
+        var claude = Read(AgentRuntime.ClaudeCode);
+        claude = claude with { Snapshot = claude.Snapshot with { Projects = [Row(main, 10, "main", 2)] } };
+
+        var projects = CombinedRuntimeSummary.Project(codex, claude, Settings).Summary.Projects;
+
+        Assert.Equal(2, projects.Count);
+        Assert.Equal((main, "App", "main", 50L), (projects[0].Id, projects[0].Name, projects[0].Branch, projects[0].Tokens));
+        Assert.Equal(epoch.AddHours(5), projects[0].LastActiveAt);
+        Assert.Equal([AgentRuntime.Codex, AgentRuntime.ClaudeCode], projects[0].Runtimes);
+        Assert.Equal((main + @"\docs", "docs", (string?)null, 3L), (projects[1].Id, projects[1].Name, projects[1].Branch, projects[1].Tokens));
+    }
+
+    [Fact]
     public void MergedProjectsSeparateFreePartialAndUnknownAmounts()
     {
         ProjectUsage Row(string name, double? credits, long unpriced = 0) =>

@@ -331,10 +331,18 @@ public sealed partial class CodexSessionReader(
         if (!historyEnabled)
         {
             var measured = projects.ToDictionary(project => project.Id, StringComparer.OrdinalIgnoreCase);
-            projects = projectSessions.Select(pair => measured.TryGetValue(pair.Key, out var project)
-                ? project with { ThreadCount = pair.Value.Count }
-                : new ProjectUsage(pair.Key, Path.GetFileName(pair.Key), pair.Key == "未知项目" ? null : pair.Key,
-                    0, pair.Value.Count, null, null, null, tokenQuality)).OrderByDescending(project => project.Tokens).ToArray();
+            // Sessions follow the same worktree-to-project mapping as the measured usage.
+            var resolveProject = UsageHistoryProjection.WorktreeResolver(attributed.Select(entry => entry.Workspace));
+            projects = projectSessions
+                .GroupBy(pair => resolveProject(pair.Key) ?? pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase)
+                .Select(group =>
+                {
+                    var sessions = group.SelectMany(ids => ids).Distinct(StringComparer.Ordinal).Count();
+                    return measured.TryGetValue(group.Key, out var project)
+                        ? project with { ThreadCount = sessions }
+                        : new ProjectUsage(group.Key, Path.GetFileName(group.Key), group.Key == "未知项目" ? null : group.Key,
+                            0, sessions, null, null, null, tokenQuality);
+                }).OrderByDescending(project => project.Tokens).ToArray();
         }
         return new SessionAnalytics(
             latestRateLimit is null

@@ -93,14 +93,31 @@ public sealed record CombinedRuntimeSummary(CombinedPeriods Periods, CombinedCos
     private static IReadOnlyList<CombinedProject> MergeProjects(DashboardSnapshot[] snapshots, AppSettings settings, bool missingRuntime)
     {
         var projects = snapshots.SelectMany(s => s.Projects.Select(p => (s.Runtime, Project: p))).ToArray();
+        // Each runtime already folds worktree checkouts into the project it can identify.
+        // A runtime that only ever ran in a removed worktree cannot name that project by
+        // itself; another runtime's row for it can.
+        var resolve = WorktreeProjects.Resolver(projects.Select(row => row.Project.FullPath));
         // An unidentified path stays a separate row even when another project shares its label.
-        return projects.Select((row, index) => (row, key: ProjectKey(row.Project.FullPath) ?? $"?{index}"))
+        return projects.Select((row, index) =>
+            {
+                var path = resolve(row.Project.FullPath);
+                return (row, path, moved: !ReferenceEquals(path, row.Project.FullPath), key: ProjectKey(path) ?? $"?{index}");
+            })
             .GroupBy(item => item.key, StringComparer.OrdinalIgnoreCase)
             .Select(group =>
             {
                 var rows = group.Select(item => item.row).ToArray();
-                var first = rows[0].Project;
+                // Rows recorded under the project's own path name it and supply its branch.
+                var own = group.Where(item => !item.moved).Select(item => item.row.Project).ToArray();
+                var path = group.First().path!;
+                var first = own.Length > 0 ? own[0] : rows[0].Project with
+                {
+                    Id = path,
+                    Name = path[(path.LastIndexOfAny(['\\', '/']) + 1)..],
+                    Branch = null
+                };
                 var latest = rows.OrderByDescending(r => r.Project.LastActiveAt).First().Project;
+                var branch = own.Length > 0 ? own.OrderByDescending(p => p.LastActiveAt).First().Branch : null;
                 var priced = rows.Where(r => r.Project.CreditsUsed.HasValue).ToArray();
                 var costStatus = priced.Length == 0 ? ProjectCostStatus.Unknown
                     : missingRuntime || rows.Any(r => r.Project.CostStatus != ProjectCostStatus.Known)
@@ -108,7 +125,7 @@ public sealed record CombinedRuntimeSummary(CombinedPeriods Periods, CombinedCos
                 double? amount = priced.Length == 0 ? null
                     : UsageCredits.ToAmount(priced.Sum(r => r.Project.CreditsUsed!.Value), settings.AmountPerThousandCredits);
                 var threads = rows.GroupBy(r => r.Runtime).ToDictionary(g => g.Key, g => g.Sum(r => r.Project.ThreadCount));
-                return new CombinedProject(first.Id, first.Name, latest.Branch, rows.Sum(r => r.Project.Tokens),
+                return new CombinedProject(first.Id, first.Name, branch, rows.Sum(r => r.Project.Tokens),
                     amount, costStatus, priced.Any(r => r.Project.CostIsEstimated), latest.LastActiveAt, threads.Keys.ToArray(),
                     threads, rows.Max(r => r.Project.Quality));
             }).OrderByDescending(p => p.Tokens).ToArray();

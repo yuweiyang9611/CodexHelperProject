@@ -219,13 +219,18 @@ public sealed class AntigravityUsageReader : ILocalUsageReader
         var attributed = new List<AttributedUsage>();
         var projectLastActive = new Dictionary<string, DateTimeOffset>(StringComparer.OrdinalIgnoreCase);
         var usageEvents = 0;
+        // The projection merges worktree checkouts into their project; key the precise
+        // last-active times the same way so the merged row keeps the latest one.
+        var resolveProject = UsageHistoryProjection.WorktreeResolver(deduplicated
+            .Where(item => WorkspaceScope.Contains(_defaultWorkspace, item.Workspace))
+            .Select(item => item.Workspace));
 
         foreach (var item in deduplicated)
         {
             if (!WorkspaceScope.Contains(_defaultWorkspace, item.Workspace)) continue;
             usageEvents++;
             var date = DateOnly.FromDateTime(item.Timestamp.ToLocalTime().Date);
-            var projectKey = item.Workspace ?? "未知项目";
+            var projectKey = resolveProject(item.Workspace) ?? "未知项目";
             if (!projectLastActive.TryGetValue(projectKey, out var previous) || item.Timestamp > previous)
             {
                 projectLastActive[projectKey] = item.Timestamp;
