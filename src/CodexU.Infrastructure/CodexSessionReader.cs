@@ -146,6 +146,7 @@ public sealed partial class CodexSessionReader(
         }
 
         var workspaceMap = await ReadWorkspaceMapAsync(paths.StateDatabase, cancellationToken);
+        var movedProjects = string.IsNullOrWhiteSpace(defaultWorkspace) ? FindMovedProjects(workspaceMap.Values) : null;
         physicalFiles = physicalFiles.Select(file => EnrichWorkspace(file, workspaceMap)).ToList();
         // Preserve raw normalized session identities before reconstruction. Missing parents
         // remain available for fork-prefix comparison after their source file disappears.
@@ -202,7 +203,10 @@ public sealed partial class CodexSessionReader(
             }
             tokenEvents += parsed.TokenEventCount;
             skippedLines += parsed.SkippedLineCount;
-            var projectKey = parsed.Workspace ?? "未知项目";
+            var workspace = parsed.Workspace;
+            if (movedProjects is { Count: > 0 } && ProjectPath(workspace) is { } previous
+                && movedProjects.TryGetValue(previous, out var current)) workspace = current;
+            var projectKey = workspace ?? "未知项目";
             if (!projectSessions.TryGetValue(projectKey, out var sessions)) projectSessions[projectKey] = sessions = new(StringComparer.Ordinal);
             sessions.Add(parsed.SessionId ?? resolved.Source.Path);
 
@@ -214,7 +218,7 @@ public sealed partial class CodexSessionReader(
 
             foreach (var bucket in EffectiveBuckets(resolved))
             {
-                attributed.Add(new(parsed.SessionId ?? resolved.Source.Path, parsed.Workspace,
+                attributed.Add(new(parsed.SessionId ?? resolved.Source.Path, workspace,
                     bucket.Date, bucket.Model, bucket.Tokens, bucket.EventCount, SourceKind: historyRead?.Kind(resolved.Source.Path) ?? "live",
                     Feature: parsed.Feature,
                     ParentSessionId: parsed.Feature == "subagents" ? parsed.ForkedFromId ?? parsed.ForkReplayParentId : null,

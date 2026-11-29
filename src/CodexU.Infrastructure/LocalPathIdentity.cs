@@ -92,7 +92,7 @@ internal static class LocalPathIdentity
         }
     }
 
-    private static string NormalizeWindowsDevicePath(string path)
+    internal static string NormalizeWindowsDevicePath(string path)
     {
         const string uncPrefix = @"\\?\UNC\";
         const string devicePrefix = @"\\?\";

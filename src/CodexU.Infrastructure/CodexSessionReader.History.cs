@@ -1,10 +1,11 @@
+using CodexU.Core;
 using Microsoft.Data.Sqlite;
 
 namespace CodexU.Infrastructure;
 
 public sealed partial class CodexSessionReader
 {
-    private sealed record SessionMetadata(string? Workspace, string? Title);
+    private sealed record SessionMetadata(string? Workspace, string? Title, string? GitOrigin = null);
     private sealed class WorkspaceEnrichment
     {
         internal SessionMetadata? Metadata;
@@ -79,14 +80,60 @@ public sealed partial class CodexSessionReader
             using (var schema = await command.ExecuteReaderAsync(cancellationToken))
                 while (await schema.ReadAsync(cancellationToken)) columns.Add(schema.GetString(1));
             if (!columns.Contains("id")) return result;
-            command.CommandText = $"SELECT id,{(columns.Contains("cwd") ? "cwd" : "NULL")},{(columns.Contains("title") ? "title" : "NULL")} FROM threads";
+            var workspace = columns.Contains("cwd") ? "cwd" : "NULL";
+            var title = columns.Contains("title") ? "title" : "NULL";
+            var origin = columns.Contains("git_origin_url") ? "git_origin_url" : "NULL";
+            command.CommandText = $"SELECT id,{workspace},{title},{origin} FROM threads";
             using var rows = await command.ExecuteReaderAsync(cancellationToken);
             while (await rows.ReadAsync(cancellationToken))
                 if (!rows.IsDBNull(0))
                     result[rows.GetString(0)] = new(rows.IsDBNull(1) ? null : WorkspaceScope.Normalize(rows.GetString(1)),
-                        rows.IsDBNull(2) || string.IsNullOrWhiteSpace(rows.GetString(2)) ? null : rows.GetString(2));
+                        rows.IsDBNull(2) || string.IsNullOrWhiteSpace(rows.GetString(2)) ? null : rows.GetString(2),
+                        rows.IsDBNull(3) ? null : rows.GetString(3));
         }
         catch (SqliteException) { /* Optional metadata: unknown ownership stays explicit. */ }
         return result;
+    }
+
+    private static Dictionary<string, string> FindMovedProjects(IEnumerable<SessionMetadata> metadata)
+    {
+        var originsByPath = metadata.Where(session => !string.IsNullOrWhiteSpace(session.GitOrigin))
+            .Select(session => (Path: ProjectPath(session.Workspace), Origin: session.GitOrigin!.Trim()))
+            .Where(project => project.Path is not null && !WorktreeProjects.IsWorktree(project.Path))
+            .GroupBy(project => project.Path!, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.Select(project => project.Origin)
+                .Distinct(StringComparer.Ordinal).ToArray(), StringComparer.OrdinalIgnoreCase);
+        var candidates = originsByPath.SelectMany(project => project.Value.Select(origin => (Path: project.Key, Origin: origin)))
+            .GroupBy(project => (project.Origin, Name: Path.GetFileName(project.Path).ToUpperInvariant()));
+        var moved = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var candidate in candidates)
+        {
+            var paths = candidate.Select(project => project.Path).ToArray();
+            if (paths.Length < 2 || paths.Any(path => originsByPath[path].Length != 1)) continue;
+
+            // Multiple checkouts of the same remote remain distinct. A historical path can
+            // follow a move when its directory is gone and the destination is unambiguous.
+            var directories = paths.Select(path => (Path: path, Exists: ProjectDirectoryExists(path))).ToArray();
+            if (directories.Any(directory => directory.Exists is null)) continue;
+            var existing = directories.Where(directory => directory.Exists == true).ToArray();
+            if (existing.Length != 1) continue;
+            foreach (var directory in directories.Where(directory => directory.Exists == false))
+                moved.Add(directory.Path, existing[0].Path);
+        }
+        return moved;
+    }
+
+    private static string? ProjectPath(string? workspace)
+    {
+        if (workspace is null) return null;
+        var path = OperatingSystem.IsWindows() ? LocalPathIdentity.NormalizeWindowsDevicePath(workspace) : workspace;
+        return Path.IsPathFullyQualified(path) ? WorkspaceScope.Normalize(path) : null;
+    }
+
+    private static bool? ProjectDirectoryExists(string path)
+    {
+        try { return (File.GetAttributes(path) & FileAttributes.Directory) != 0 ? true : null; }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return null; }
     }
 }

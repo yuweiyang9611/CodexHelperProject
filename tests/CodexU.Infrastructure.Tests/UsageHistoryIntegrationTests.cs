@@ -256,6 +256,62 @@ public sealed class UsageHistoryIntegrationTests(Xunit.Abstractions.ITestOutputH
         finally { Directory.Delete(root, true); }
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task Codex_ProjectHistoryFollowsOnlyAVerifiedMovedRepository(bool oldDirectoryExists, bool sameOrigin)
+    {
+        var root = CreateRoot();
+        try
+        {
+            var paths = Paths(root);
+            var current = Directory.CreateDirectory(Path.Combine(root, "current", "Repo")).FullName;
+            var previous = Path.Combine(root, "previous", "Repo");
+            if (oldDirectoryExists) Directory.CreateDirectory(previous);
+            var previousLog = Path.Combine(paths.SessionsDirectory, "rollout-previous.jsonl");
+            await File.WriteAllLinesAsync(previousLog, [Meta("previous", previous), CodexLine(70)]);
+            var reader = new CodexSessionReader(paths, indexDirectory: root, historyEnabled: true);
+            Assert.Equal(previous, Assert.Single((await reader.ReadAsync()).Projects).FullPath);
+            File.Delete(previousLog);
+
+            const string origin = "https://example.test/team/Repo.git";
+            using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={paths.StateDatabase};Pooling=False"))
+            {
+                await db.OpenAsync();
+                using var command = db.CreateCommand();
+                command.CommandText = """
+                    CREATE TABLE threads(id TEXT, cwd TEXT, git_origin_url TEXT);
+                    INSERT INTO threads VALUES ('previous', $previous, $previousOrigin), ('current', $current, $currentOrigin);
+                    """;
+                string StatePath(string path) => OperatingSystem.IsWindows() ? @"\\?\" + path : path;
+                command.Parameters.AddWithValue("$previous", StatePath(previous));
+                command.Parameters.AddWithValue("$current", StatePath(current));
+                command.Parameters.AddWithValue("$previousOrigin", sameOrigin ? origin : "https://example.test/other/Repo.git");
+                command.Parameters.AddWithValue("$currentOrigin", origin);
+                await command.ExecuteNonQueryAsync();
+            }
+            await File.WriteAllLinesAsync(Path.Combine(paths.SessionsDirectory, "rollout-current.jsonl"),
+                [Meta("current", current), CodexLine(30)]);
+
+            var result = await reader.ReadAsync();
+            Assert.Equal(100, result.Tokens.Lifetime.Tokens);
+            Assert.Equal(1, result.History!.RetainedSources);
+            if (!oldDirectoryExists && sameOrigin)
+            {
+                var project = Assert.Single(result.Projects);
+                Assert.Equal((current, 100L, 2), (project.FullPath, project.Tokens, project.ThreadCount));
+            }
+            else
+            {
+                Assert.Collection(result.Projects,
+                    project => Assert.Equal((previous, 70L), (project.FullPath, project.Tokens)),
+                    project => Assert.Equal((current, 30L), (project.FullPath, project.Tokens)));
+            }
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     [Fact]
     public async Task Claude_LogicalSessionSurvivesRename_WithoutCountingCopiedFilesTwice()
     {
