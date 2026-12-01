@@ -152,7 +152,8 @@ internal static class UsageHistoryProjection
                 latest?.Date == lastDay ? latest.LastActiveAt : null, activity.LastOrDefault(e => e.Branch is not null)?.Branch,
                 priced.CreditsUsed,
                 group.Any(e => e.Source == "legacy") ? DataQuality.Approximate : quality,
-                UnratedTokens: priced.UnratedTokens) { SessionIds = sessions };
+                UnratedTokens: priced.UnratedTokens)
+            { SessionIds = sessions };
         }).OrderByDescending(e => e.Tokens).ToArray();
     }
 

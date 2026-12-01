@@ -107,7 +107,10 @@ describe('desktop host capabilities', () => {
       finish({ canAdd: true })
       await vi.waitFor(() => expect(container.querySelector('.setting-error')?.textContent).toBe('日期冲突'))
       expect(button(container, '保存设置').disabled).toBe(true)
-      expect(request.mock.calls.at(-1)?.[0]).toBe('rates.previewDraft')
+      expect(request).toHaveBeenCalledWith('rates.previewDraft', expect.objectContaining({
+        rates: [expect.objectContaining({ model: 'draft' })],
+      }))
+      expect(request.mock.calls.some(([method]) => method === 'settings.update')).toBe(false)
       expect(store.settings!.customModelRates).toHaveLength(0)
     } finally { request.mockRestore() }
   })

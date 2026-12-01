@@ -92,8 +92,13 @@ public sealed class UsageAnalysisAvailabilityTests : IDisposable
         else
         {
             var folder = Directory.CreateDirectory(Path.Combine(claude, "projects")).FullName;
-            var content = JsonSerializer.Serialize(new { type = "assistant", timestamp = "2025-01-10", cwd = _root,
-                message = new { model = "model-a", usage = new { input_tokens = 100 } } });
+            var content = JsonSerializer.Serialize(new
+            {
+                type = "assistant",
+                timestamp = "2025-01-10",
+                cwd = _root,
+                message = new { model = "model-a", usage = new { input_tokens = 100 } }
+            });
             await File.WriteAllLinesAsync(Path.Combine(folder, "a.jsonl"), [content]);
             projects = (await new ClaudeCodeUsageReader(paths, applicationDataDirectory: Data).ReadAsync()).Projects;
         }
@@ -325,7 +330,9 @@ public sealed class UsageAnalysisAvailabilityTests : IDisposable
             var data = UsageHistoryProjection.Build(entries, [], null, DataQuality.Detailed, [Rate], true, 0, 0);
             return new(DashboardSnapshot.Empty(runtime) with
             {
-                Projects = data.Projects, Tokens = data.Tokens, AnalysisData = data.AnalysisData
+                Projects = data.Projects,
+                Tokens = data.Tokens,
+                AnalysisData = data.AnalysisData
             }, false);
         }
         var claude = Read(AgentRuntime.ClaudeCode, (mainB, 20));

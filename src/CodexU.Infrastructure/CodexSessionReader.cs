@@ -345,7 +345,8 @@ public sealed partial class CodexSessionReader(
                     return measured.TryGetValue(group.Key, out var project)
                         ? project with { ThreadCount = sessions.Length, SessionIds = sessions }
                         : new ProjectUsage(group.Key, Path.GetFileName(group.Key), group.Key == "未知项目" ? null : group.Key,
-                            0, sessions.Length, null, null, null, tokenQuality) { SessionIds = sessions };
+                            0, sessions.Length, null, null, null, tokenQuality)
+                        { SessionIds = sessions };
                 }).OrderByDescending(project => project.Tokens).ToArray();
         }
         return new SessionAnalytics(
