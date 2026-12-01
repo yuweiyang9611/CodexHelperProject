@@ -6,9 +6,9 @@ import { currencyAmount } from '../format'
 import { useRateEditor } from '../composables/useRateEditor'
 import { HOST_CAPABILITY } from '../hostCapabilities'
 import { useDashboardStore } from '../stores/dashboard'
-import type { DashboardSnapshot } from '../types'
+import type { CombinedRuntime, DashboardSnapshot } from '../types'
 
-const props = defineProps<{ snapshot: DashboardSnapshot }>()
+const props = defineProps<{ snapshot: DashboardSnapshot; provider: CombinedRuntime }>()
 const store = useDashboardStore()
 const suggestedSubscriptionAmount = computed(() =>
   props.snapshot.account?.suggestedMonthlySubscriptionAmount ?? null)
@@ -118,8 +118,8 @@ function removeCustomRate(index: number) {
         <em role="status" aria-live="polite" aria-atomic="true">{{ store.operationStatus ?? '仅操作本机文件' }}</em>
       </div>
       <div class="maintenance-actions">
-        <button :disabled="settingsBusy" @click="store.runLocalOperation('data.exportAggregates', { format: 'json' })">导出 JSON 统计</button>
-        <button :disabled="settingsBusy" @click="store.runLocalOperation('data.exportAggregates', { format: 'csv' })">导出 CSV 日报</button>
+        <button :disabled="settingsBusy" @click="store.runLocalOperation('data.exportAggregates', { format: 'json', runtime: provider })">导出 JSON 统计</button>
+        <button :disabled="settingsBusy" @click="store.runLocalOperation('data.exportAggregates', { format: 'csv', runtime: provider })">导出 CSV 日报</button>
         <button :disabled="settingsBusy || store.settingsDirty" title="请先保存或放弃当前设置更改" @click="store.runLocalOperation('data.backup')">备份设置与历史</button>
         <button :disabled="settingsBusy || store.settingsDirty" title="请先保存或放弃当前设置更改" @click="store.runLocalOperation('data.restore')">恢复备份</button>
         <button :disabled="settingsBusy" @click="store.runLocalOperation('diagnostics.export')">生成脱敏诊断包</button>

@@ -21,7 +21,7 @@ public sealed partial class CodexSessionReader
         {
             DisputedSources = files.Where(f => f.Parsed.SessionId is not null).GroupBy(f => f.Parsed.SessionId!, StringComparer.Ordinal)
                 .Where(g => g.Count() > 1 && (SelectCanonical(g.ToArray()).Divergent
-                    || g.Select(f => f.Parsed.Workspace).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1))
+                    || g.Select(f => WorkspaceScope.NormalizeStoredPath(f.Parsed.Workspace)).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1))
                 .Select(g => g.Key).ToHashSet(StringComparer.Ordinal)
         };
     }
@@ -34,7 +34,7 @@ public sealed partial class CodexSessionReader
         .Get("codex-buckets", () => new BucketCache()).Values.GetValue(file, source => EffectiveTokenEvents(source)
             .GroupBy(e => (e.Date, e.Model, e.AvailableFields)).Select(g => new SessionUsageBucket(g.Key.Date, g.Key.Model,
                 g.Aggregate(TokenBreakdown.Zero, (sum, e) => sum.Add(e.Tokens)), g.Count(),
-                g.Key.AvailableFields)).ToArray());
+                g.Key.AvailableFields, g.Max(e => e.RecordedAt))).ToArray());
     /// <summary>
     /// Resolves physical rollout files into one local token ledger. The strict
     /// parent/child longest-common-prefix rule follows the MIT-licensed codexU

@@ -23,13 +23,14 @@ public sealed class UsageAnalysisAvailabilityTests : IDisposable
         var parsed = await CodexSessionReader.ParseFileAsync(file);
         var old = parsed with
         {
-            TokenEvents = parsed.TokenEvents.Select(e => e with { AvailableFields = null }).ToArray(),
-            UsageBuckets = parsed.UsageBuckets.Select(e => e with { AvailableFields = null }).ToArray()
+            TokenEvents = parsed.TokenEvents.Select(e => e with { AvailableFields = null, RecordedAt = null }).ToArray(),
+            UsageBuckets = parsed.UsageBuckets.Select(e => e with { AvailableFields = null, LastActiveAt = null }).ToArray()
         };
         await new UsageHistoryLedger(Data).MergeAsync("codex", new Dictionary<string, ParsedSessionFile> { ["session"] = old }, (_, _) => true, default);
         File.Delete(file);
         var reader = new CodexSessionReader(CodexPaths.Discover(_root), indexDirectory: Data, customRates: [Rate], historyEnabled: true);
         var retained = await reader.ReadAsync();
+        Assert.Null(Assert.Single(retained.Projects).LastActiveAt);
         var unknown = Assert.Single(retained.AnalysisData!.Entries);
         Assert.Equal(100, unknown.Tokens);
         Assert.Empty(unknown.AvailableBreakdownFields!);
@@ -41,6 +42,7 @@ public sealed class UsageAnalysisAvailabilityTests : IDisposable
 
         await File.WriteAllTextAsync(file, content);
         var backfilled = await reader.ReadAsync();
+        Assert.Equal(new DateTimeOffset(2025, 1, 10, 12, 0, 0, TimeSpan.FromHours(9)), Assert.Single(backfilled.Projects).LastActiveAt);
         var entry = Assert.Single(backfilled.AnalysisData!.Entries);
         Assert.Contains("inputTokens", entry.AvailableBreakdownFields!);
         Assert.Contains("cachedInputTokens", entry.AvailableBreakdownFields!);
@@ -70,6 +72,39 @@ public sealed class UsageAnalysisAvailabilityTests : IDisposable
         var snapshot = await new CodexSessionReader(CodexPaths.Discover(_root), indexDirectory: Data, customRates: [Rate], historyEnabled: true).ReadAsync();
         Assert.Equal(150, snapshot.AnalysisData!.Entries.Sum(e => e.Tokens));
         Assert.All(snapshot.AnalysisData.Entries, e => Assert.Null(e.CreditsUsed));
+    }
+
+    [Theory]
+    [InlineData(AgentRuntime.Codex)]
+    [InlineData(AgentRuntime.ClaudeCode)]
+    public async Task DateOnlyLogPreservesUsageWithoutInventingAnActivityTime(AgentRuntime runtime)
+    {
+        var claude = Path.Combine(_root, "claude");
+        var paths = CodexPaths.Discover(_root) with { ClaudeDirectory = claude, ClaudeDesktopDataDirectory = null };
+        IReadOnlyList<ProjectUsage> projects;
+        if (runtime == AgentRuntime.Codex)
+        {
+            Directory.CreateDirectory(Sessions);
+            var content = CodexLog("session", _root, 100, "2025-01-10");
+            await File.WriteAllTextAsync(Path.Combine(Sessions, "rollout-a.jsonl"), content);
+            projects = (await new CodexSessionReader(paths, indexDirectory: Data, historyEnabled: true).ReadAsync()).Projects;
+        }
+        else
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(claude, "projects")).FullName;
+            var content = JsonSerializer.Serialize(new
+            {
+                type = "assistant",
+                timestamp = "2025-01-10",
+                cwd = _root,
+                message = new { model = "model-a", usage = new { input_tokens = 100 } }
+            });
+            await File.WriteAllLinesAsync(Path.Combine(folder, "a.jsonl"), [content]);
+            projects = (await new ClaudeCodeUsageReader(paths, applicationDataDirectory: Data).ReadAsync()).Projects;
+        }
+        var project = Assert.Single(projects);
+        Assert.Equal(100, project.Tokens);
+        Assert.Null(project.LastActiveAt);
     }
 
     [Theory]
@@ -280,6 +315,47 @@ public sealed class UsageAnalysisAvailabilityTests : IDisposable
     }
 
     [Fact]
+    public void CombinedRankingRechecksRemovedWorktreesAcrossAllRuntimeProjects()
+    {
+        var mainA = Path.Combine(_root, "a", "App");
+        var mainB = Path.Combine(_root, "b", "App");
+        var worktree = Path.Combine(_root, ".t3", "worktrees", "App", "t3-task");
+        Directory.CreateDirectory(worktree);
+        File.WriteAllText(Path.Combine(worktree, ".git"), $"gitdir: {mainB.Replace('\\', '/')}/.git/worktrees/t3-task\n");
+
+        RuntimeReadResult Read(AgentRuntime runtime, params (string Workspace, int Tokens)[] sessions)
+        {
+            var entries = sessions.Select(item => new AttributedUsage("same-session", item.Workspace, Day, "model-a",
+                new(item.Tokens, 0, 0, 0, item.Tokens), 1)).ToArray();
+            var data = UsageHistoryProjection.Build(entries, [], null, DataQuality.Detailed, [Rate], true, 0, 0);
+            return new(DashboardSnapshot.Empty(runtime) with
+            {
+                Projects = data.Projects,
+                Tokens = data.Tokens,
+                AnalysisData = data.AnalysisData
+            }, false);
+        }
+        var claude = Read(AgentRuntime.ClaudeCode, (mainB, 20));
+        var codex = Read(AgentRuntime.Codex, (mainA, 10), (worktree, 70));
+        var linked = CombinedRuntimeSummary.Project(codex, claude, new()).Summary.Projects;
+        Assert.Equal(90, Assert.Single(linked, p => p.Id == mainB).Tokens);
+
+        Directory.Delete(worktree, true);
+        codex = Read(AgentRuntime.Codex, (mainA, 10), (worktree, 70));
+        Assert.Equal(80, Assert.Single(codex.Snapshot.Projects).Tokens);
+        var ambiguous = CombinedRuntimeSummary.Project(codex, claude, new()).Summary.Projects;
+        Assert.Equal(70, Assert.Single(ambiguous, p => p.Id == worktree).Tokens);
+        Assert.Equal(10, Assert.Single(ambiguous, p => p.Id == mainA).Tokens);
+        Assert.Equal(20, Assert.Single(ambiguous, p => p.Id == mainB).Tokens);
+
+        var unique = CombinedRuntimeSummary.Project(codex, Read(AgentRuntime.ClaudeCode, (mainA, 20)), new()).Summary.Projects;
+        var merged = Assert.Single(unique);
+        Assert.Equal(100, merged.Tokens);
+        Assert.Equal(1, merged.ThreadCounts[AgentRuntime.Codex]);
+        Assert.Equal(1, merged.ThreadCounts[AgentRuntime.ClaudeCode]);
+    }
+
+    [Fact]
     public void MonthMissingRates_GroupKnownUnpricedModelsAcrossSessionsWithinMonthToDate()
     {
         var today = DateOnly.FromDateTime(DateTime.Now);
@@ -304,10 +380,10 @@ public sealed class UsageAnalysisAvailabilityTests : IDisposable
             month.MissingRateByModel);
     }
 
-    private static string CodexLog(string id, string project, int tokens) => string.Join('\n',
+    private static string CodexLog(string id, string project, int tokens, string timestamp = "2025-01-10T12:00:00+09:00") => string.Join('\n',
         JsonSerializer.Serialize(new { type = "session_meta", payload = new { id, cwd = project, source = "cli" } }),
         JsonSerializer.Serialize(new { type = "turn_context", payload = new { model = "model-a" } }),
-        JsonSerializer.Serialize(new { timestamp = "2025-01-10T12:00:00+09:00", type = "event_msg", payload = new { type = "token_count", info = new { total_token_usage = new { input_tokens = tokens, cached_input_tokens = 0, output_tokens = 0, total_tokens = tokens } } } })) + "\n";
+        JsonSerializer.Serialize(new { timestamp, type = "event_msg", payload = new { type = "token_count", info = new { total_token_usage = new { input_tokens = tokens, cached_input_tokens = 0, output_tokens = 0, total_tokens = tokens } } } })) + "\n";
 
     public void Dispose()
     {

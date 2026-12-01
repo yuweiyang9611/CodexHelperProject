@@ -197,6 +197,14 @@ public sealed class AntigravityUsageReaderTests : IDisposable
         Assert.Equal(17_206, second.Tokens.Today.Tokens);
         Assert.Equal(0, second.IndexStatus.ParsedFiles);
         Assert.Equal(2, second.IndexStatus.ReusedFiles);
+
+        var maintenance = new LocalDataManagementService(new AppSettingsStore(cacheDir), new TodoStore(cacheDir), cacheDir);
+        var rebuilt = await maintenance.RebuildSessionIndexAsync();
+        Assert.True(File.Exists(rebuilt.Path));
+        var afterRebuild = await reader.ReadAsync();
+        Assert.Equal(2, afterRebuild.IndexStatus.ParsedFiles);
+        Assert.Equal(0, afterRebuild.IndexStatus.ReusedFiles);
+        Assert.Equal(first.Tokens.Lifetime.Tokens, afterRebuild.Tokens.Lifetime.Tokens);
     }
 
     [Fact]

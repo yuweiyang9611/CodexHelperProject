@@ -43,23 +43,25 @@ public sealed record CombinedRuntimeSummary(CombinedPeriods Periods, CombinedCos
         RuntimeReadResult[] subscriptionReads = [codex, claude];
         var present = reads.Where(r => r.Contribution == RuntimeContribution.Present).Select(r => r.Snapshot).ToArray();
         var failed = reads.Where(r => r.ReadFailed).Select(r => r.Snapshot.Runtime).ToArray();
-        CombinedPeriod Period(Func<TokenSummary, TokenPeriod> select)
+        CombinedPeriod Period(RuntimeReadResult[] scope, Func<TokenSummary, TokenPeriod> select)
         {
-            var rows = present.Select(s => select(s.Tokens)).ToArray();
+            var rows = scope.Where(r => r.Contribution == RuntimeContribution.Present).Select(r => select(r.Snapshot.Tokens)).ToArray();
+            var hasFailure = scope.Any(r => r.ReadFailed);
             var quality = rows.Select(p => p.Quality).DefaultIfEmpty(DataQuality.Unavailable).Max();
-            if (failed.Length > 0 && quality == DataQuality.Detailed) quality = DataQuality.Partial;
+            if (hasFailure && quality == DataQuality.Detailed) quality = DataQuality.Partial;
             var known = rows.Where(p => p.Valuation?.KnownAmount is not null).ToArray();
             var totalTokens = rows.Sum(p => p.Tokens);
             var totalUnrated = rows.Sum(p => p.UnratedTokens);
-            var partial = failed.Length > 0 || known.Length != rows.Length || totalUnrated > 0;
+            var partial = hasFailure || known.Length != rows.Length || totalUnrated > 0;
             var credits = known.Sum(p => p.CreditsUsed);
             var amount = known.Length == 0 || (totalTokens > 0 && totalUnrated >= totalTokens)
                 ? (double?)null
                 : UsageCredits.ToAmount(credits, settings.AmountPerThousandCredits);
             return new(totalTokens, totalUnrated, credits, amount, quality, partial);
         }
-        var periods = new CombinedPeriods(Period(p => p.Today), Period(p => p.SevenDays), Period(p => p.Month));
-        return new(codex, claude, new(periods, ProjectCost(subscriptionReads, periods.Month), MergeProjects(present, settings, failed.Length > 0),
+        var periods = new CombinedPeriods(Period(reads, p => p.Today), Period(reads, p => p.SevenDays), Period(reads, p => p.Month));
+        var subscriptionMonth = Period(subscriptionReads, p => p.Month);
+        return new(codex, claude, new(periods, ProjectCost(subscriptionReads, subscriptionMonth), MergeProjects(present, settings, failed.Length > 0),
             ForecastsFor(present), reads.SelectMany(r => r.Snapshot.Diagnostics.Select(d =>
                 RuntimeLabel(r.Snapshot.Runtime) + "：" + d)).ToArray(),
             present.Min(s => (DateTimeOffset?)s.RefreshedAt), failed), antigravity);
@@ -92,10 +94,9 @@ public sealed record CombinedRuntimeSummary(CombinedPeriods Periods, CombinedCos
 
     private static IReadOnlyList<CombinedProject> MergeProjects(DashboardSnapshot[] snapshots, AppSettings settings, bool missingRuntime)
     {
-        var projects = snapshots.SelectMany(s => s.Projects.Select(p => (s.Runtime, Project: p))).ToArray();
-        // Each runtime already folds worktree checkouts into the project it can identify.
-        // A runtime that only ever ran in a removed worktree cannot name that project by
-        // itself; another runtime's row for it can.
+        var projects = snapshots.SelectMany(s => (s.AnalysisData?.ProjectsBeforeNameMatching ?? s.Projects)
+            .Select(p => (s.Runtime, Project: p))).ToArray();
+        // Keep verified git pointers, but reconsider name-only matches across every runtime.
         var resolve = WorktreeProjects.Resolver(projects.Select(row => row.Project.FullPath));
         // An unidentified path stays a separate row even when another project shares its label.
         return projects.Select((row, index) =>
@@ -124,7 +125,9 @@ public sealed record CombinedRuntimeSummary(CombinedPeriods Periods, CombinedCos
                         ? ProjectCostStatus.Partial : ProjectCostStatus.Known;
                 double? amount = priced.Length == 0 ? null
                     : UsageCredits.ToAmount(priced.Sum(r => r.Project.CreditsUsed!.Value), settings.AmountPerThousandCredits);
-                var threads = rows.GroupBy(r => r.Runtime).ToDictionary(g => g.Key, g => g.Sum(r => r.Project.ThreadCount));
+                var threads = rows.GroupBy(r => r.Runtime).ToDictionary(g => g.Key,
+                    g => g.Where(r => r.Project.SessionIds is null).Sum(r => r.Project.ThreadCount)
+                        + g.SelectMany(r => r.Project.SessionIds ?? []).Distinct(StringComparer.Ordinal).Count());
                 return new CombinedProject(first.Id, first.Name, branch, rows.Sum(r => r.Project.Tokens),
                     amount, costStatus, priced.Any(r => r.Project.CostIsEstimated), latest.LastActiveAt, threads.Keys.ToArray(),
                     threads, rows.Max(r => r.Project.Quality));

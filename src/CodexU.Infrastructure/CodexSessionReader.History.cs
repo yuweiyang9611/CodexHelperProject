@@ -33,11 +33,16 @@ public sealed partial class CodexSessionReader
     private static bool CanReplaceHistory(ParsedSessionFile previous, ParsedSessionFile next) =>
         next.Offset >= previous.Offset
         && next.TokenEvents.Count >= previous.TokenEvents.Count
-        && previous.TokenEvents.Select(e => e with { AvailableFields = null })
-            .SequenceEqual(next.TokenEvents.Take(previous.TokenEvents.Count).Select(e => e with { AvailableFields = null }))
+        && previous.TokenEvents.Zip(next.TokenEvents).All(pair =>
+            pair.First with { AvailableFields = null } == pair.Second with
+            {
+                AvailableFields = null,
+                RecordedAt = pair.First.RecordedAt.HasValue ? pair.Second.RecordedAt : null
+            })
         && previous.Tools.All(pair => next.Tools.GetValueOrDefault(pair.Key) >= pair.Value)
         && previous.Skills.All(pair => next.Skills.GetValueOrDefault(pair.Key) >= pair.Value)
-        && (previous.Workspace is null || string.Equals(previous.Workspace, next.Workspace, StringComparison.OrdinalIgnoreCase));
+        && (previous.Workspace is null || string.Equals(WorkspaceScope.NormalizeStoredPath(previous.Workspace),
+            WorkspaceScope.NormalizeStoredPath(next.Workspace), StringComparison.OrdinalIgnoreCase));
 
     private static async Task<bool> CanMigrateHistoryAsync(
         ParsedSessionFile previous, ParsedSessionFile next, string path, CancellationToken cancellationToken)
@@ -126,8 +131,7 @@ public sealed partial class CodexSessionReader
     private static string? ProjectPath(string? workspace)
     {
         if (workspace is null) return null;
-        var path = OperatingSystem.IsWindows() ? LocalPathIdentity.NormalizeWindowsDevicePath(workspace) : workspace;
-        return Path.IsPathFullyQualified(path) ? WorkspaceScope.Normalize(path) : null;
+        return Path.IsPathFullyQualified(workspace) ? WorkspaceScope.Normalize(workspace) : null;
     }
 
     private static bool? ProjectDirectoryExists(string path)

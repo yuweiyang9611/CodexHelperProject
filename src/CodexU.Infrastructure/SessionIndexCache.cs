@@ -4,10 +4,9 @@ namespace CodexU.Infrastructure;
 
 internal sealed class SessionIndexCache
 {
-    // Version 15 also reads token_usage_record through the same counter normalizer.
-    // Old caches must be reparsed to recover record-only responses. Global
-    // canonicalization and parent-prefix removal are recomputed on every read.
-    private const int CurrentVersion = 15;
+    internal const string IndexFileName = "session-index-v1.json";
+    // Reparse live files so their recorded event times enrich date-only retained history.
+    private const int CurrentVersion = 16;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly string _path;
 
@@ -15,7 +14,7 @@ internal sealed class SessionIndexCache
     {
         var directory = applicationDataDirectory
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "codexU");
-        _path = Path.Combine(directory, "session-index-v1.json");
+        _path = Path.Combine(directory, IndexFileName);
     }
 
     public async Task<Dictionary<string, SessionIndexEntry>> LoadAsync(CancellationToken cancellationToken)

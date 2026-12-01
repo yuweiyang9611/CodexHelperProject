@@ -101,7 +101,10 @@ internal static class LocalPathIdentity
             return @"\\" + path[uncPrefix.Length..];
         }
 
-        return path.StartsWith(devicePrefix, StringComparison.OrdinalIgnoreCase)
+        // Only drive paths have an equivalent unprefixed spelling. Volume GUIDs and
+        // other device namespaces would become relative paths if stripped.
+        return path.StartsWith(devicePrefix, StringComparison.Ordinal) && path.Length >= 7
+            && char.IsAsciiLetter(path[4]) && path[5] == ':' && path[6] == '\\'
             ? path[devicePrefix.Length..]
             : path;
     }

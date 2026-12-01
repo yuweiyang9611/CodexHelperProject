@@ -22,6 +22,9 @@ public sealed class LocalDataManagementService(
     private const string CodexHistoryBackupPath = "history/daily-usage-codex-v1.jsonl";
     private const string ClaudeHistoryBackupPath = "history/daily-usage-claude-code-v1.jsonl";
 
+    private static readonly string[] SessionIndexes =
+        [SessionIndexCache.IndexFileName, ClaudeCodeUsageReader.IndexFileName, AntigravityUsageReader.IndexFileName];
+
     private static readonly string[] HistoryBackupPaths =
     [
         CodexHistoryBackupPath,
@@ -138,6 +141,7 @@ public sealed class LocalDataManagementService(
             && !string.Equals(format, "json", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("仅支持 CSV 或 JSON 导出。", nameof(format));
         var csv = string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase);
+        var runtime = JsonNamingPolicy.CamelCase.ConvertName(analysis.Runtime.ToString());
         path = EnsureAllowedDestination(path, csv ? ".csv" : ".json");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporaryPath = CreateTemporaryPath(path);
@@ -154,7 +158,7 @@ public sealed class LocalDataManagementService(
                     builder.Append("metadata,,,,,,,").Append(QuoteCsv(JsonSerializer.Serialize(new
                     {
                         schemaVersion = 3,
-                        runtime = analysis.Runtime == AgentRuntime.Codex ? "codex" : "claudeCode",
+                        runtime,
                         scope,
                         filters
                     }, JsonOptions))).Append(',')
@@ -185,7 +189,7 @@ public sealed class LocalDataManagementService(
                     filters,
                     appliedRates = analysis.AppliedRates ?? [],
                     analysis.AmountPerThousandCredits,
-                    runtime = analysis.Runtime == AgentRuntime.Codex ? "codex" : "claudeCode",
+                    runtime,
                     analysis.AvailableFrom,
                     analysis.AvailableTo,
                     analysis.Totals,
@@ -361,7 +365,7 @@ public sealed class LocalDataManagementService(
 
                 // Caches are reconstructible, unlike the restored ledger. Never let
                 // a pre-restore generation supply a cached parse to the new snapshot.
-                foreach (var cache in new[] { "session-index-v1.json", "claude-session-index-v1.json" })
+                foreach (var cache in SessionIndexes)
                     File.Delete(Path.Combine(_dataDirectory, cache));
 
                 var restoredScope = payload.IncludesHistory
@@ -523,18 +527,18 @@ public sealed class LocalDataManagementService(
         try
         {
             UsageReadContext.Invalidate(_dataDirectory);
-            var claudeIndex = Path.Combine(_dataDirectory, "claude-session-index-v1.json");
-            if (File.Exists(claudeIndex)) File.Move(claudeIndex, claudeIndex + ".rebuild-" + Guid.NewGuid().ToString("N"));
-            var index = Path.Combine(_dataDirectory, "session-index-v1.json");
-            if (!File.Exists(index))
+            string? firstBackup = null;
+            foreach (var file in SessionIndexes)
             {
-                return new LocalOperationResult(true, "本地 session 索引尚未生成；下一次刷新会创建。");
+                var index = Path.Combine(_dataDirectory, file);
+                if (!File.Exists(index)) continue;
+                var backup = index + ".rebuild-" + Guid.NewGuid().ToString("N");
+                File.Move(index, backup);
+                firstBackup ??= backup;
             }
-
-            Directory.CreateDirectory(_dataDirectory);
-            var backup = Path.Combine(_dataDirectory, $"session-index.rebuild-{DateTimeOffset.Now:yyyyMMddHHmmss}.json");
-            File.Move(index, backup, overwrite: false);
-            return new LocalOperationResult(true, "旧索引已安全备份；下一次刷新将完整重建。", backup);
+            return firstBackup is null
+                ? new LocalOperationResult(true, "本地 session 索引尚未生成；下一次刷新会创建。")
+                : new LocalOperationResult(true, "旧索引已安全备份；下一次刷新将完整重建。", firstBackup);
         }
         finally { _dataOperationGate.Release(); }
     }

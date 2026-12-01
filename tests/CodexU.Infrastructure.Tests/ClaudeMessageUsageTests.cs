@@ -8,6 +8,31 @@ namespace CodexU.Infrastructure.Tests;
 public sealed class ClaudeMessageUsageTests
 {
     [Fact]
+    public async Task InvalidTokenTypesAreSkippedAndValidRowsKeepTheirLatestTimestamp()
+    {
+        using var fixture = new Fixture();
+        var afternoon = new DateTimeOffset(2026, 11, 2, 17, 42, 0, TimeSpan.FromHours(9));
+        var first = JsonNode.Parse(fixture.Line("afternoon", "Read"))!.AsObject();
+        first["timestamp"] = afternoon;
+        first["apiErrorStatus"] = null;
+        var malformed = JsonNode.Parse(fixture.Line("invalid", "Read"))!.AsObject();
+        malformed["message"]!["usage"]!["output_tokens"] = null;
+        var malformedString = malformed.DeepClone();
+        malformedString["message"]!["usage"]!["output_tokens"] = "unknown";
+        var last = JsonNode.Parse(fixture.Line("morning", "Bash"))!.AsObject();
+        last["timestamp"] = afternoon.AddHours(-2);
+        await File.WriteAllLinesAsync(fixture.Transcript, [first.ToJsonString(), malformed.ToJsonString(), malformedString.ToJsonString(), last.ToJsonString()]);
+
+        var snapshot = await fixture.Reader().ReadAsync();
+        Assert.Equal(340, snapshot.Tokens.Lifetime.Tokens);
+        Assert.Equal(CodexU.Core.DataQuality.Partial, snapshot.Tokens.Lifetime.Quality);
+        Assert.Equal(afternoon, Assert.Single(snapshot.Projects).LastActiveAt);
+        Assert.Contains(snapshot.Diagnostics, text => text.Contains("2 行无效", StringComparison.Ordinal));
+        File.Delete(fixture.Transcript);
+        Assert.Equal(afternoon, Assert.Single((await fixture.Reader().ReadAsync()).Projects).LastActiveAt);
+    }
+
+    [Fact]
     public async Task ContentBlocks_CountOneResponseAndKeepEveryToolAcrossIncrementalReads()
     {
         using var fixture = new Fixture();
@@ -92,7 +117,12 @@ public sealed class ClaudeMessageUsageTests
             read.CommandText = "SELECT payload FROM sources WHERE runtime='claude'";
             var payload = JsonNode.Parse((string)(await read.ExecuteScalarAsync())!)!.AsObject();
             payload.Remove("parserVersion");
-            foreach (var item in payload["events"]!.AsArray()) item!.AsObject().Remove("messageId");
+            foreach (var item in payload["events"]!.AsArray())
+            {
+                item!.AsObject().Remove("messageId");
+                item.AsObject().Remove("hasRecordedTimestamp");
+                if (OperatingSystem.IsWindows()) item["workspace"] = @"\\?\" + fixture.Root;
+            }
             using var update = db.CreateCommand();
             update.CommandText = "UPDATE sources SET payload=$payload WHERE runtime='claude'";
             update.Parameters.AddWithValue("$payload", payload.ToJsonString());
@@ -100,19 +130,22 @@ public sealed class ClaudeMessageUsageTests
         }
         var indexPath = Path.Combine(fixture.Root, "claude-session-index-v1.json");
         var index = JsonNode.Parse(await File.ReadAllTextAsync(indexPath))!;
-        index["version"] = 4;
+        index["version"] = 5;
         await File.WriteAllTextAsync(indexPath, index.ToJsonString());
         UsageReadContext.Invalidate(fixture.Root);
         File.Delete(fixture.Transcript);
 
         var retained = await fixture.Reader().ReadAsync();
         Assert.Equal(340, retained.Tokens.Lifetime.Tokens);
+        Assert.Equal(fixture.Root, Assert.Single(retained.Projects).FullPath);
+        Assert.Null(Assert.Single(retained.Projects).LastActiveAt);
         Assert.Contains(retained.Diagnostics, item => item.Contains("缺少消息标识", StringComparison.Ordinal));
 
         await File.WriteAllLinesAsync(fixture.Transcript, lines);
         var corrected = await fixture.Reader().ReadAsync();
         Assert.Equal(170, corrected.Tokens.Lifetime.Tokens);
         Assert.Equal(0, corrected.History!.Conflicts);
+        Assert.Equal(fixture.Timestamp, Assert.Single(corrected.Projects).LastActiveAt);
         Assert.DoesNotContain(corrected.Diagnostics, item => item.Contains("缺少消息标识", StringComparison.Ordinal));
 
         File.Delete(fixture.Transcript);
@@ -120,13 +153,14 @@ public sealed class ClaudeMessageUsageTests
         var replayed = await fixture.Reader().ReadAsync();
         Assert.Equal(170, replayed.Tokens.Lifetime.Tokens);
         Assert.Equal(1, replayed.History!.RetainedSources);
+        Assert.Equal(fixture.Timestamp, Assert.Single(replayed.Projects).LastActiveAt);
     }
 
     private sealed class Fixture : IDisposable
     {
         internal string Root { get; } = Path.Combine(Path.GetTempPath(), "codexu-claude-message-" + Guid.NewGuid().ToString("N"));
         internal string Transcript { get; }
-        private readonly DateTimeOffset _timestamp = DateTimeOffset.Now;
+        internal DateTimeOffset Timestamp { get; } = DateTimeOffset.Now;
         internal Fixture()
         {
             Transcript = Path.Combine(Root, ".claude", "projects", "sample", "session.jsonl");
@@ -139,7 +173,7 @@ public sealed class ClaudeMessageUsageTests
             type = "assistant",
             sessionId = "session-one",
             cwd = Root,
-            timestamp = _timestamp,
+            timestamp = Timestamp,
             message = new
             {
                 id,

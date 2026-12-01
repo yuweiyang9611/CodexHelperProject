@@ -391,9 +391,10 @@ public sealed class ApplicationSession : IDisposable
         return _lastUpdateResult;
     }
 
-    public async Task<LocalOperationResult> ExportAggregatesAsync(string path, string format, UsageAnalysisRequest? query = null)
+    public async Task<LocalOperationResult> ExportAggregatesAsync(string path, string format, UsageAnalysisRequest? query = null,
+        AgentRuntime? runtime = null)
     {
-        var analysis = await QueryUsageAsync(query ?? new(CurrentRuntime));
+        var analysis = await QueryUsageAsync(query ?? new(runtime ?? CurrentRuntime));
         return await _dataManagementService.ExportUsageAnalysisAsync(
             analysis,
             path,

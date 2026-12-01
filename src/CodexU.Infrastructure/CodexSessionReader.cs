@@ -203,9 +203,9 @@ public sealed partial class CodexSessionReader(
             }
             tokenEvents += parsed.TokenEventCount;
             skippedLines += parsed.SkippedLineCount;
-            var workspace = parsed.Workspace;
-            if (movedProjects is { Count: > 0 } && ProjectPath(workspace) is { } previous
-                && movedProjects.TryGetValue(previous, out var current)) workspace = current;
+            // A retained ledger or an older index can still carry a Windows device path.
+            var workspace = WorkspaceScope.NormalizeStoredPath(parsed.Workspace);
+            if (workspace is not null && movedProjects?.TryGetValue(workspace, out var current) == true) workspace = current;
             var projectKey = workspace ?? "未知项目";
             if (!projectSessions.TryGetValue(projectKey, out var sessions)) projectSessions[projectKey] = sessions = new(StringComparer.Ordinal);
             sessions.Add(parsed.SessionId ?? resolved.Source.Path);
@@ -222,7 +222,7 @@ public sealed partial class CodexSessionReader(
                     bucket.Date, bucket.Model, bucket.Tokens, bucket.EventCount, SourceKind: historyRead?.Kind(resolved.Source.Path) ?? "live",
                     Feature: parsed.Feature,
                     ParentSessionId: parsed.Feature == "subagents" ? parsed.ForkedFromId ?? parsed.ForkReplayParentId : null,
-                    Title: parsed.Title, AvailableFields: bucket.AvailableFields));
+                    Title: parsed.Title, AvailableFields: bucket.AvailableFields, LastActiveAt: bucket.LastActiveAt));
             }
 
             MergeCounts(tools, parsed.Tools);
@@ -341,11 +341,12 @@ public sealed partial class CodexSessionReader(
                 .GroupBy(pair => resolveProject(pair.Key) ?? pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase)
                 .Select(group =>
                 {
-                    var sessions = group.SelectMany(ids => ids).Distinct(StringComparer.Ordinal).Count();
+                    var sessions = group.SelectMany(ids => ids).Distinct(StringComparer.Ordinal).ToArray();
                     return measured.TryGetValue(group.Key, out var project)
-                        ? project with { ThreadCount = sessions }
+                        ? project with { ThreadCount = sessions.Length, SessionIds = sessions }
                         : new ProjectUsage(group.Key, Path.GetFileName(group.Key), group.Key == "未知项目" ? null : group.Key,
-                            0, sessions, null, null, null, tokenQuality);
+                            0, sessions.Length, null, null, null, tokenQuality)
+                        { SessionIds = sessions };
                 }).OrderByDescending(project => project.Tokens).ToArray();
         }
         return new SessionAnalytics(
@@ -425,7 +426,7 @@ public sealed partial class CodexSessionReader(
 }
 
 public sealed record SessionUsageBucket(DateOnly Date, string Model, TokenBreakdown Tokens, int EventCount,
-    UsageBreakdownFields? AvailableFields = null);
+    UsageBreakdownFields? AvailableFields = null, DateTimeOffset? LastActiveAt = null);
 
 public sealed record ParsedSessionFile(
     IReadOnlyList<SessionUsageBucket> UsageBuckets,
@@ -454,7 +455,7 @@ public sealed record SessionTokenEvent(
     TokenBreakdown Tokens,
     SessionTokenEventFingerprint Identity,
     bool IsStructuralReplay,
-    UsageBreakdownFields? AvailableFields = null);
+    UsageBreakdownFields? AvailableFields = null, DateTimeOffset? RecordedAt = null);
 
 public sealed record SessionTokenEventFingerprint(ulong First, ulong Second);
 
