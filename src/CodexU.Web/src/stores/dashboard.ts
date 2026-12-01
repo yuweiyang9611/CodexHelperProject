@@ -174,9 +174,8 @@ export const useDashboardStore = defineStore('dashboard', () => {
       host.on('settings.changed', (payload) => {
         applyHostSettings(payload as AppSettings)
         // Rates, workspace and subagent settings change both runtimes' figures.
-        // Invalidated here and nowhere else: the host echoes a settings.update back as
-        // this event, so also invalidating in saveSettings would fire two combined
-        // reads for one save — four gated disk reads against one frontend timeout.
+        // A save already emits this event. Invalidating in saveSettings too would
+        // issue two combined reads for one save.
         if (isLoadingCombined.value) combinedGeneration++
         else if (combined.value) void loadCombined(true)
       })
@@ -432,9 +431,12 @@ export const useDashboardStore = defineStore('dashboard', () => {
     try {
       const result = await host.request<LocalOperationResult>(method, payload)
       operationStatus.value = result.message
-      if (result.settings) {
-        settings.value = copySettings(result.settings)
-        settingsDraft.value = copySettings(result.settings)
+      if (result.settings) applyHostSettings(result.settings)
+      if (method === 'data.clearHistory' && result.success) {
+        const hadCombined = combined.value !== null
+        combined.value = null
+        combinedGeneration++
+        if (hadCombined && !isLoadingCombined.value) void loadCombined()
       }
       return result.success
     } catch (reason) {

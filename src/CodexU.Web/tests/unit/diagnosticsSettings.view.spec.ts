@@ -1,6 +1,7 @@
 import { createApp, nextTick, type App } from 'vue'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import DashboardApp from '../../src/App.vue'
 import DiagnosticsSettings from '../../src/views/DiagnosticsSettings.vue'
 import { host } from '../../src/host'
 import { HOST_CAPABILITY } from '../../src/hostCapabilities'
@@ -40,7 +41,7 @@ function mountSettings(capabilities: string[], current = snapshot()) {
 
   const container = document.createElement('div')
   document.body.append(container)
-  const app = createApp(DiagnosticsSettings, { snapshot: current })
+  const app = createApp(DiagnosticsSettings, { snapshot: current, provider: current.runtime })
   app.use(pinia)
   app.mount(container)
   mountedApps.push(app)
@@ -63,6 +64,29 @@ function button(container: ParentNode, text: string): HTMLButtonElement {
 }
 
 describe('desktop host capabilities', () => {
+  it('exports the provider selected in the header for both whole-history formats', async () => {
+    const originalRequest = host.request.bind(host)
+    const request = vi.spyOn(host, 'request').mockImplementation(<T>(method: string, payload?: object) =>
+      method === 'data.exportAggregates' ? Promise.resolve({ success: true, message: '完成' } as T) : originalRequest<T>(method, payload))
+    const app = createApp(DashboardApp)
+    app.use(pinia)
+    const container = document.createElement('div')
+    document.body.append(container)
+    app.mount(container)
+    mountedApps.push(app)
+    await vi.waitFor(() => expect(container.querySelector('.runtime-switch')).toBeTruthy(), { timeout: 5000 })
+    button(container, 'Claude Code').click()
+    await vi.waitFor(() => expect(button(container, 'Claude Code').getAttribute('aria-pressed')).toBe('true'))
+    button(container, 'Antigravity').click()
+    await nextTick()
+    container.querySelector<HTMLButtonElement>('#tab-diagnostics')!.click()
+    await nextTick()
+    for (const [label, format] of [['导出 JSON 统计', 'json'], ['导出 CSV 日报', 'csv']] as const) {
+      button(container, label).click()
+      await vi.waitFor(() => expect(request).toHaveBeenCalledWith('data.exportAggregates', { format, runtime: 'antigravity' }))
+      await nextTick()
+    }
+  })
   it('only allows saving edited rates after the current draft was validated', async () => {
     let finish!: (response: unknown) => void
     const first = new Promise(resolve => { finish = resolve })

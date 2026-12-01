@@ -9,7 +9,8 @@ public sealed class DashboardService(
     QuotaForecastCollector? quotaForecastCollector = null,
     ILocalUsageReader? localAnalysisReader = null,
     ILocalUsageReader? claudeAnalysisReader = null,
-    ILocalUsageReader? antigravityUsageReader = null) : IDashboardService
+    ILocalUsageReader? antigravityUsageReader = null,
+    ILocalUsageReader? antigravityAnalysisReader = null) : IDashboardService
 {
     private readonly SemaphoreSlim _analysisGate = new(1, 1);
     private readonly Lock _analysisStateGate = new();
@@ -66,6 +67,8 @@ public sealed class DashboardService(
             new ClaudeCodeUsageReader(paths, null, showSubagents, customRates,
                 completeRateCatalog, applicationDataDirectory, incrementalIndexEnabled, claudeDesktopUsageTranscript),
             new AntigravityUsageReader(paths, defaultWorkspace, customRates, completeRateCatalog,
+                applicationDataDirectory, incrementalIndexEnabled),
+            string.IsNullOrWhiteSpace(defaultWorkspace) ? null : new AntigravityUsageReader(paths, null, customRates, completeRateCatalog,
                 applicationDataDirectory, incrementalIndexEnabled));
     }
 
@@ -230,6 +233,7 @@ public sealed class DashboardService(
         {
             AgentRuntime.Codex => localAnalysisReader ?? localUsageReader,
             AgentRuntime.ClaudeCode => claudeAnalysisReader ?? claudeUsageReader ?? throw new InvalidOperationException("Claude Code 用量来源不可用。"),
+            AgentRuntime.Antigravity => antigravityAnalysisReader ?? antigravityUsageReader ?? throw new InvalidOperationException("Antigravity 用量来源不可用。"),
             _ => throw new ArgumentException("不支持的工具。", nameof(request))
         };
         await _analysisGate.WaitAsync(cancellationToken);

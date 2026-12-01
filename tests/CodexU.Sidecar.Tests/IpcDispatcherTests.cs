@@ -291,6 +291,22 @@ public sealed class IpcDispatcherTests
         Assert.Empty(context.EventSink.EventsFor("usage.snapshotChanged"));
     }
 
+    [Fact]
+    public async Task AntigravityExportUsesTheRequestedRuntimeWithoutSwitchingTheDashboard()
+    {
+        var dialog = new ConfirmingUserInteractionService();
+        using var context = TestContext.Create(new ImmediateDashboardService(), dialog);
+        dialog.SavePath = Path.Combine(context.OutputDirectory, "usage.json");
+        var result = Assert.IsType<LocalOperationResult>(await context.Dispatcher.DispatchAsync(
+            Request("data.exportAggregates", new { format = "json", runtime = "antigravity" })));
+
+        Assert.True(result.Success);
+        using var report = JsonDocument.Parse(await File.ReadAllTextAsync(dialog.SavePath));
+        Assert.Equal("antigravity", report.RootElement.GetProperty("runtime").GetString());
+        Assert.Equal(2, report.RootElement.GetProperty("schemaVersion").GetInt32());
+        Assert.Equal(AgentRuntime.Codex, context.Session.CurrentRuntime);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -949,11 +965,12 @@ public sealed class IpcDispatcherTests
 
     private sealed class ConfirmingUserInteractionService(bool confirmed = true) : IUserInteractionService
     {
+        public string? SavePath { get; set; }
         public List<HostConfirmationRequest> Confirmations { get; } = [];
         public Task<string?> PickSaveFileAsync(
             HostFileDialogRequest request,
             CancellationToken cancellationToken = default) =>
-            Task.FromResult<string?>(null);
+            Task.FromResult(SavePath);
 
         public Task<string?> PickOpenFileAsync(
             HostFileDialogRequest request,

@@ -25,6 +25,7 @@ const activeTab = ref<'usage' | 'projects' | 'skills' | 'combined' | 'antigravit
   isAntigravity.value ? 'antigravity' : 'usage',
 )
 const snapshot = computed(() => store.snapshot)
+const selectedProvider = computed(() => isAntigravity.value ? 'antigravity' : store.runtime)
 // Off in settings: no polling and no manual query; every view shows the disabled state.
 const antigravityEnabled = computed(() => store.settings?.antigravityQuotaEnabled !== false)
 const quotaActive = computed(() => !!snapshot.value && antigravityEnabled.value && antigravityQuotaVisible({
@@ -133,7 +134,7 @@ onMounted(async () => {
     <template v-else-if="snapshot">
       <AppHeader
         :snapshot="snapshot"
-        :provider="isAntigravity ? 'antigravity' : store.runtime"
+        :provider="selectedProvider"
         :refreshing="isAntigravity ? antigravityLoading : store.isRefreshing"
         @select-provider="selectProvider"
         @refresh="refreshProvider"
@@ -198,7 +199,7 @@ onMounted(async () => {
 
         <AntigravityQuotaView v-else-if="activeTab === 'antigravity'" id="panel-antigravity" :quota="quota" :loading="antigravityLoading" role="tabpanel" aria-labelledby="tab-antigravity" tabindex="0" />
 
-        <DiagnosticsSettings v-else id="panel-diagnostics" :snapshot="snapshot" role="tabpanel" aria-labelledby="tab-diagnostics" tabindex="0" />
+        <DiagnosticsSettings v-else id="panel-diagnostics" :snapshot="snapshot" :provider="selectedProvider" role="tabpanel" aria-labelledby="tab-diagnostics" tabindex="0" />
       </section>
 
       <footer v-if="!isAntigravity" class="app-footer">

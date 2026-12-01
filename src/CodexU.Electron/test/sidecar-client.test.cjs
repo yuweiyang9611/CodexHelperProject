@@ -4,6 +4,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { assertRequiredSidecarCapabilities } = require('../dist/protocol.js');
 const { SidecarClient } = require('../dist/sidecar/SidecarClient.js');
+const { requestTimeoutForMethod } = require('../dist/ipcRequestTimeouts.js');
 
 const fixture = path.join(__dirname, 'fixtures', 'fake-sidecar.cjs');
 
@@ -63,6 +64,27 @@ test('rejects a pending request when its deadline expires', async () => {
   await assert.rejects(() => request, /timed out/u);
   await idle;
   await client.shutdown();
+});
+
+test('keeps the operation pending until the native dialog responds', async () => {
+  const client = createClient([], {
+    requestTimeoutMs: 20,
+    hostRequestHandler: async () => {
+      await new Promise(resolve => setTimeout(resolve, 60));
+      return true;
+    },
+  });
+  try {
+    await client.start();
+    for (const method of ['data.backup', 'data.restore', 'data.clearHistory', 'data.exportAggregates',
+      'rates.import', 'rates.export', 'rates.reset', 'diagnostics.export', 'diagnostics.rebuildIndex']) {
+      assert.equal(requestTimeoutForMethod(method), null, method);
+    }
+    const confirmation = await client.request('host-confirm', {}, requestTimeoutForMethod('data.clearHistory'));
+    assert.equal(confirmation.payload, true);
+  } finally {
+    await client.shutdown();
+  }
 });
 
 test('kills a sidecar that misses the handshake deadline', async () => {

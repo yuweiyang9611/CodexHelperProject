@@ -14,6 +14,7 @@ namespace CodexU.Infrastructure;
 /// </summary>
 public sealed class AntigravityUsageReader : ILocalUsageReader
 {
+    internal const string IndexFileName = "antigravity-session-index-v1.json";
     private const int CacheVersion = 1;
     private static readonly JsonSerializerOptions IndexJson = new(JsonSerializerDefaults.Web);
 
@@ -101,7 +102,7 @@ public sealed class AntigravityUsageReader : ILocalUsageReader
 
         var cacheRoot = _applicationDataDirectory
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "codexU");
-        var indexPath = Path.Combine(cacheRoot, "antigravity-session-index-v1.json");
+        var indexPath = Path.Combine(cacheRoot, IndexFileName);
         var context = UsageReadContext.For(cacheRoot);
         var memory = context.Get("antigravity-index", () => new UsageReadContext.FileCache<Dictionary<string, ConversationCacheEntry>>());
         var cached = await LoadCacheAsync(indexPath, memory, diagnostics, cancellationToken);
@@ -217,28 +218,16 @@ public sealed class AntigravityUsageReader : ILocalUsageReader
 
         var deduplicated = DeduplicateByResponseId(observations);
         var attributed = new List<AttributedUsage>();
-        var projectLastActive = new Dictionary<string, DateTimeOffset>(StringComparer.OrdinalIgnoreCase);
         var usageEvents = 0;
-        // The projection merges worktree checkouts into their project; key the precise
-        // last-active times the same way so the merged row keeps the latest one.
-        var resolveProject = UsageHistoryProjection.WorktreeResolver(deduplicated
-            .Where(item => WorkspaceScope.Contains(_defaultWorkspace, item.Workspace))
-            .Select(item => item.Workspace));
 
         foreach (var item in deduplicated)
         {
             if (!WorkspaceScope.Contains(_defaultWorkspace, item.Workspace)) continue;
             usageEvents++;
             var date = DateOnly.FromDateTime(item.Timestamp.ToLocalTime().Date);
-            var projectKey = resolveProject(item.Workspace) ?? "未知项目";
-            if (!projectLastActive.TryGetValue(projectKey, out var previous) || item.Timestamp > previous)
-            {
-                projectLastActive[projectKey] = item.Timestamp;
-            }
-
             attributed.Add(new(
                 item.ConversationId,
-                item.Workspace,
+                WorkspaceScope.NormalizeStoredPath(item.Workspace),
                 date,
                 item.Model,
                 item.Tokens,
@@ -246,7 +235,8 @@ public sealed class AntigravityUsageReader : ILocalUsageReader
                 SourceKind: "live",
                 Feature: item.ParentConversationId is null ? "tasks" : "subagents",
                 ParentSessionId: item.ParentConversationId,
-                AvailableFields: UsageBreakdownFields.Input | UsageBreakdownFields.CachedInput | UsageBreakdownFields.Output));
+                AvailableFields: UsageBreakdownFields.Input | UsageBreakdownFields.CachedInput | UsageBreakdownFields.Output,
+                LastActiveAt: item.Timestamp));
         }
 
         var quality = skippedFiles > 0 || malformedRows > 0
@@ -263,12 +253,6 @@ public sealed class AntigravityUsageReader : ILocalUsageReader
             retained: 0,
             conflicts: 0);
 
-        var projects = projection.Projects
-            .Select(project => projectLastActive.TryGetValue(project.Id, out var latest)
-                ? project with { LastActiveAt = latest }
-                : project)
-            .ToArray();
-
         diagnostics.Add($"Antigravity 本地对话：已聚合 {reusedFiles + parsedFiles} 个对话、{usageEvents} 次模型调用");
         if (skippedFiles > 0)
             diagnostics.Add($"Antigravity 本地对话：{skippedFiles} 个数据库不可读或被占用，统计标记为部分数据");
@@ -284,7 +268,7 @@ public sealed class AntigravityUsageReader : ILocalUsageReader
             projection.Tokens,
             Tasks: [],
             projection.Daily,
-            projects,
+            projection.Projects,
             Tools: [],
             Skills: [],
             Sources: [new RankedUsage("antigravity-sqlite", "Antigravity SQLite", usageEvents, null, null, "Local")],
@@ -656,7 +640,7 @@ public sealed class AntigravityUsageReader : ILocalUsageReader
         return new LocalUsageSnapshot(
             null, null, null, empty.Tokens, empty.Tasks, empty.DailyUsage, empty.Projects,
             empty.Tools, empty.Skills, empty.Sources, empty.Models, empty.Goals,
-            empty.TaskLifecycle, empty.IndexStatus, empty.Diagnostics);
+            empty.TaskLifecycle, empty.IndexStatus, empty.Diagnostics, AnalysisData: new([], []));
     }
 
     private sealed record ConversationSummary(string? Workspace, DateTimeOffset? LastModifiedTime, string? ParentConversationId);

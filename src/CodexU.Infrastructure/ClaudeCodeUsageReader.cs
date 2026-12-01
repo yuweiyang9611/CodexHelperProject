@@ -51,10 +51,10 @@ public sealed partial class ClaudeCodeUsageReader(
                 foreach (var pair in item.Skills) skills[pair.Key] = skills.GetValueOrDefault(pair.Key) + pair.Value;
                 if (item.Tokens is not { } tokens || item.Model is not { } model) continue;
                 usageEvents += summary.UsageCount;
-                attributed.Add(new(sourceId, item.Workspace, date, model, tokens, summary.UsageCount, item.Branch, history?.Kind(sourceId) ?? "live",
+                attributed.Add(new(sourceId, WorkspaceScope.NormalizeStoredPath(item.Workspace), date, model, tokens, summary.UsageCount, item.Branch, history?.Kind(sourceId) ?? "live",
                     source.Identity is null ? "unknown" : source.Identity.Contains("/agent:", StringComparison.Ordinal) ? "subagents" : "tasks",
                     ParentSessionId: source.Identity is { } identity && identity.IndexOf("/agent:", StringComparison.Ordinal) is var agentStart && agentStart > 0
-                        ? identity[..agentStart] : null, AvailableFields: item.AvailableFields));
+                        ? identity[..agentStart] : null, AvailableFields: item.AvailableFields, LastActiveAt: summary.LastActiveAt));
             }
         }
 
@@ -139,10 +139,10 @@ public sealed partial class ClaudeCodeUsageReader(
             return false;
         }
 
-        var directInput = ReadLong(usage, "input_tokens");
-        var cacheCreation = ReadLong(usage, "cache_creation_input_tokens");
-        var cacheRead = ReadLong(usage, "cache_read_input_tokens");
-        var output = ReadLong(usage, "output_tokens");
+        var directInput = ReadTokenCount(usage, "input_tokens");
+        var cacheCreation = ReadTokenCount(usage, "cache_creation_input_tokens");
+        var cacheRead = ReadTokenCount(usage, "cache_read_input_tokens");
+        var output = ReadTokenCount(usage, "output_tokens");
 
         // cache_creation carries the per-TTL split. Writes bill above the base input
         // rate — 5 minute at 1.25x, 1 hour at 2x — so folding them into plain input
@@ -174,8 +174,8 @@ public sealed partial class ClaudeCodeUsageReader(
             return (total, 0);
         }
 
-        var oneHour = Math.Max(0, ReadLong(creation, "ephemeral_1h_input_tokens"));
-        var fiveMinute = Math.Max(0, ReadLong(creation, "ephemeral_5m_input_tokens"));
+        var oneHour = Math.Max(0, ReadTokenCount(creation, "ephemeral_1h_input_tokens"));
+        var fiveMinute = Math.Max(0, ReadTokenCount(creation, "ephemeral_5m_input_tokens"));
         if (oneHour + fiveMinute <= 0)
         {
             return (total, 0);
@@ -428,7 +428,7 @@ public sealed partial class ClaudeCodeUsageReader(
                             ReadString(item, "id") ?? $"claude-{result.Count + 1}",
                             title.Trim(),
                             "Claude Code",
-                            ReadTimestamp(item),
+                            ReadTimestamp(item, out _),
                             null,
                             kind,
                             subagent ? "子代理任务" : null));
@@ -482,12 +482,16 @@ public sealed partial class ClaudeCodeUsageReader(
         _ => "Other"
     };
 
-    private static DateTimeOffset? ReadTimestamp(JsonElement value)
+    private static DateTimeOffset? ReadTimestamp(JsonElement value, out bool hasRecordedTime)
     {
         foreach (var name in new[] { "timestamp", "updatedAt", "updated_at", "createdAt", "created_at" })
         {
-            if (DateTimeOffset.TryParse(ReadString(value, name), out var parsed)) return parsed;
+            var text = ReadString(value, name);
+            if (!DateTimeOffset.TryParse(text, out var parsed)) continue;
+            hasRecordedTime = text!.Contains(':');
+            return parsed;
         }
+        hasRecordedTime = false;
         return null;
     }
 
@@ -498,9 +502,17 @@ public sealed partial class ClaudeCodeUsageReader(
             ? property.GetString()
             : null;
 
+    private static long ReadTokenCount(JsonElement usage, string name)
+    {
+        if (!usage.TryGetProperty(name, out var value)) return 0;
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var count) && count >= 0) return count;
+        throw new JsonException($"Invalid token count in {name}.");
+    }
+
     private static long ReadLong(JsonElement value, string name) =>
         value.ValueKind == JsonValueKind.Object
         && value.TryGetProperty(name, out var property)
+        && property.ValueKind == JsonValueKind.Number
         && property.TryGetInt64(out var result)
             ? result
             : 0;
@@ -508,6 +520,7 @@ public sealed partial class ClaudeCodeUsageReader(
     private static double? ReadDouble(JsonElement value, string name) =>
         value.ValueKind == JsonValueKind.Object
         && value.TryGetProperty(name, out var property)
+        && property.ValueKind == JsonValueKind.Number
         && property.TryGetDouble(out var result)
             ? result
             : null;

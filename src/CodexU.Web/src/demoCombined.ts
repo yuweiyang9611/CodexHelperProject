@@ -15,6 +15,7 @@ export function demoCombined(codex: DashboardSnapshot, claude: DashboardSnapshot
   })
   const month = period('month')
   const prices = [codex, claude].map(s => s.monthlyValue!)
+  const costIsLowerBound = prices.some(p => p.isLowerBound)
   const unknown = [codex, claude].filter(s => s.monthlyValue?.subscriptionAmount == null).map(s => s.runtime)
   const subscription = unknown.length ? null : prices.reduce((sum, p) => sum + (p.subscriptionAmount ?? 0), 0)
   const makeProject = (runtime: AgentRuntime, first: ProjectUsage, second?: ProjectUsage, antigravity?: { tokens: number; threads: number }) => {
@@ -45,13 +46,13 @@ export function demoCombined(codex: DashboardSnapshot, claude: DashboardSnapshot
     exhaustsAt: claude.secondaryForecast.exhaustsAt, validUntil: claude.secondaryQuota?.resetsAt, predictable: 1, total })
   const paybackReason = subscription == null ? 'unknownSubscription' as const
     : subscription === 0 ? 'zeroSubscription' as const
-    : month.amount < subscription ? 'incompleteUsage' as const : 'none' as const
+    : costIsLowerBound && month.amount < subscription ? 'incompleteUsage' as const : 'none' as const
   return {
     codex: { snapshot: codex, contribution: 'present', readFailed: false },
     claudeCode: { snapshot: claude, contribution: 'present', readFailed: false },
     summary: {
       periods: { today: period('today'), sevenDays: period('sevenDays'), month },
-      cost: { knownAmount: month.amount, isLowerBound: true, subscriptionAmount: subscription, unknownSubscriptions: unknown,
+      cost: { knownAmount: month.amount, isLowerBound: costIsLowerBound, subscriptionAmount: subscription, unknownSubscriptions: unknown,
         hasManual: prices.some(p => p.subscriptionSource === 'manual'),
         paybackMultiple: paybackReason === 'none' && subscription ? month.amount / subscription : null,
         netAmount: paybackReason === 'none' && subscription ? month.amount - subscription : null,

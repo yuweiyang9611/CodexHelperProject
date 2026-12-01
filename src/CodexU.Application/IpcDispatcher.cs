@@ -323,6 +323,11 @@ public sealed class IpcDispatcher : IDisposable
                     ? exportQueryValue.Deserialize<UsageAnalysisRequest>(IpcJson.Options)
                         ?? throw new InvalidOperationException("缺少导出筛选条件。")
                     : null;
+                var exportRuntime = request.Payload.TryGetProperty("runtime", out var exportRuntimeValue)
+                    ? exportRuntimeValue.Deserialize<AgentRuntime>(IpcJson.Options)
+                    : exportQuery?.Runtime ?? _session.CurrentRuntime;
+                if (!Enum.IsDefined(exportRuntime) || (exportQuery is not null && exportQuery.Runtime != exportRuntime))
+                    throw new ArgumentException("导出运行时无效或与筛选条件不一致。");
                 var exportFormat = request.Payload.TryGetProperty("format", out var formatValue)
                     && string.Equals(formatValue.GetString(), "csv", StringComparison.OrdinalIgnoreCase)
                     ? "csv"
@@ -330,13 +335,13 @@ public sealed class IpcDispatcher : IDisposable
                 var aggregateExportPath = await _userInteraction.PickSaveFileAsync(
                     new HostFileDialogRequest(
                         exportQuery is null ? "导出当前工具全部本机历史统计" : "导出当前筛选统计（全部匹配会话）",
-                        $"codexU-{exportQuery?.Runtime ?? _session.CurrentRuntime}-{DateTimeOffset.Now:yyyyMMdd}.{exportFormat}",
+                        $"codexU-{exportRuntime}-{DateTimeOffset.Now:yyyyMMdd}.{exportFormat}",
                         $".{exportFormat}",
                         [new HostFileType(exportFormat == "csv" ? "CSV 文件" : "JSON 文件", [$"*.{exportFormat}"])],
                         OverwritePrompt: true),
                     _session.LifetimeToken);
                 return aggregateExportPath is not null
-                    ? await _session.ExportAggregatesAsync(aggregateExportPath, exportFormat, exportQuery)
+                    ? await _session.ExportAggregatesAsync(aggregateExportPath, exportFormat, exportQuery, exportRuntime)
                     : new LocalOperationResult(false, "已取消导出。");
 
             case "data.backup":

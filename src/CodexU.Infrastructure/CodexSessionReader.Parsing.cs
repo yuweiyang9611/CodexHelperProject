@@ -89,7 +89,10 @@ public sealed partial class CodexSessionReader
                     continue;
                 }
 
-                var timestamp = ReadTimestamp(root) ?? File.GetLastWriteTimeUtc(path);
+                var timestampText = GetString(root, "timestamp");
+                var hasTimestamp = DateTimeOffset.TryParse(timestampText, out var sourceTimestamp);
+                var timestamp = hasTimestamp ? sourceTimestamp : File.GetLastWriteTimeUtc(path);
+                DateTimeOffset? recordedAt = hasTimestamp && timestampText!.Contains(':') ? sourceTimestamp : null;
                 var payload = root.TryGetProperty("payload", out var payloadValue) ? payloadValue : root;
                 var rootType = GetString(root, "type");
                 var type = GetString(payload, "type") ?? rootType;
@@ -173,7 +176,7 @@ public sealed partial class CodexSessionReader
                                 currentModel,
                                 delta,
                                 Fingerprint(cumulative, last),
-                                isForkReplay, availableFields));
+                                isForkReplay, availableFields, recordedAt));
                             if (!isForkReplay)
                             {
                                 var key = (localDate, currentModel);
@@ -182,9 +185,11 @@ public sealed partial class CodexSessionReader
                                     {
                                         Tokens = currentBucket.Tokens.Add(delta),
                                         EventCount = currentBucket.EventCount + 1,
-                                        AvailableFields = currentBucket.AvailableFields.GetValueOrDefault() & availableFields
+                                        AvailableFields = currentBucket.AvailableFields.GetValueOrDefault() & availableFields,
+                                        LastActiveAt = currentBucket.LastActiveAt is null || recordedAt > currentBucket.LastActiveAt
+                                            ? recordedAt : currentBucket.LastActiveAt
                                     }
-                                    : new SessionUsageBucket(localDate, currentModel, delta, 1, availableFields);
+                                    : new SessionUsageBucket(localDate, currentModel, delta, 1, availableFields, recordedAt);
                             }
                         }
 
@@ -716,18 +721,6 @@ public sealed partial class CodexSessionReader
         {
             return false;
         }
-    }
-
-    private static DateTimeOffset? ReadTimestamp(JsonElement root)
-    {
-        if (root.TryGetProperty("timestamp", out var value)
-            && value.ValueKind == JsonValueKind.String
-            && DateTimeOffset.TryParse(value.GetString(), out var parsed))
-        {
-            return parsed;
-        }
-
-        return null;
     }
 
     private static string? GetString(JsonElement element, string propertyName) =>

@@ -292,7 +292,7 @@ public sealed class UsageHistoryIntegrationTests(Xunit.Abstractions.ITestOutputH
                 await command.ExecuteNonQueryAsync();
             }
             await File.WriteAllLinesAsync(Path.Combine(paths.SessionsDirectory, "rollout-current.jsonl"),
-                [Meta("current", current), CodexLine(30)]);
+                [Meta("current", ""), CodexLine(30)]); // The current workspace comes from the SQLite device path.
 
             var result = await reader.ReadAsync();
             Assert.Equal(100, result.Tokens.Lifetime.Tokens);
@@ -301,6 +301,7 @@ public sealed class UsageHistoryIntegrationTests(Xunit.Abstractions.ITestOutputH
             {
                 var project = Assert.Single(result.Projects);
                 Assert.Equal((current, 100L, 2), (project.FullPath, project.Tokens, project.ThreadCount));
+                Assert.Equal(100, UsageAnalysisQuery.Execute(result.AnalysisData, new(Project: current)).Totals.Tokens);
             }
             else
             {
@@ -308,6 +309,21 @@ public sealed class UsageHistoryIntegrationTests(Xunit.Abstractions.ITestOutputH
                     project => Assert.Equal((previous, 70L), (project.FullPath, project.Tokens)),
                     project => Assert.Equal((current, 30L), (project.FullPath, project.Tokens)));
             }
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task Codex_DriveRootScopeIncludesSessionsInChildDirectories()
+    {
+        var root = CreateRoot();
+        try
+        {
+            var paths = Paths(root);
+            await File.WriteAllLinesAsync(Path.Combine(paths.SessionsDirectory, "rollout-scoped.jsonl"),
+                [Meta("scoped", Path.Combine(root, "Repo")), CodexLine(80)]);
+            var reader = new CodexSessionReader(paths, indexDirectory: root, defaultWorkspace: Path.GetPathRoot(root), historyEnabled: true);
+            Assert.Equal(80, (await reader.ReadAsync()).Tokens.Lifetime.Tokens);
         }
         finally { Directory.Delete(root, true); }
     }

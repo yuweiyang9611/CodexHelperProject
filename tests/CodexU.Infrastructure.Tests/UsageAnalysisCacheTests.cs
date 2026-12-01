@@ -28,18 +28,23 @@ public sealed class UsageAnalysisCacheTests
     }
 
     [Fact]
-    public async Task RuntimesNeverShareDataAndMaintenanceInvalidatesBoth()
+    public async Task RuntimesUseIndependentUnscopedAnalysisAndMaintenanceInvalidatesAllThree()
     {
         var codex = new Reader();
         var claude = new Reader { Value = Snapshot(100) };
-        var service = new DashboardService(new Account(), codex, claude);
+        var antigravity = new Reader { Value = Snapshot(1_000) };
+        var service = new DashboardService(new Account(), codex, claude,
+            antigravityUsageReader: new Reader(), antigravityAnalysisReader: antigravity);
         Assert.Equal(30, (await service.QueryUsageAsync(new())).Totals.Tokens);
         Assert.Equal(300, (await service.QueryUsageAsync(new(AgentRuntime.ClaudeCode))).Totals.Tokens);
+        Assert.Equal(3_000, (await service.QueryUsageAsync(new(AgentRuntime.Antigravity))).Totals.Tokens);
         service.InvalidateUsageAnalysis();
         await service.QueryUsageAsync(new());
         await service.QueryUsageAsync(new(AgentRuntime.ClaudeCode));
+        await service.QueryUsageAsync(new(AgentRuntime.Antigravity));
         Assert.Equal(2, codex.Reads);
         Assert.Equal(2, claude.Reads);
+        Assert.Equal(2, antigravity.Reads);
     }
 
     [Fact]

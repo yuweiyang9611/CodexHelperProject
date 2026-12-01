@@ -238,6 +238,9 @@ public sealed record ProjectUsage(
     public ProjectCostStatus CostStatus => !CreditsUsed.HasValue ? ProjectCostStatus.Unknown
         : UnratedTokens > 0 ? ProjectCostStatus.Partial : ProjectCostStatus.Known;
     public bool HasKnownCost => CreditsUsed.HasValue;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string>? SessionIds { get; init; }
 }
 
 public sealed record RankedUsage(

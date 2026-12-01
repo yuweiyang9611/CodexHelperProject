@@ -54,7 +54,12 @@ public sealed record UsageLegacyEstimate(DateOnly Date, long Tokens, double Cred
 
 public sealed record UsageAnalysisData(
     IReadOnlyList<UsageAnalysisEntry> Entries,
-    IReadOnlyList<UsageLegacyEstimate> LegacyEstimates);
+    IReadOnlyList<UsageLegacyEstimate> LegacyEstimates)
+{
+    // A combined read can see same-named repositories hidden from any one runtime.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<ProjectUsage>? ProjectsBeforeNameMatching { get; init; }
+}
 
 public sealed record UsageAnalysisTotals(
     long Tokens,

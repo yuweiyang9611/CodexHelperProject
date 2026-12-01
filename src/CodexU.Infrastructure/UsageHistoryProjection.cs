@@ -2,7 +2,7 @@ using CodexU.Core;
 
 namespace CodexU.Infrastructure;
 
-internal sealed record AttributedUsage(string Source, string? Workspace, DateOnly Date, string Model, TokenBreakdown Tokens, int Events, string? Branch = null, string SourceKind = "live", string Feature = "unknown", string? ParentSessionId = null, string? Title = null, UsageBreakdownFields? AvailableFields = null);
+internal sealed record AttributedUsage(string Source, string? Workspace, DateOnly Date, string Model, TokenBreakdown Tokens, int Events, string? Branch = null, string SourceKind = "live", string Feature = "unknown", string? ParentSessionId = null, string? Title = null, UsageBreakdownFields? AvailableFields = null, DateTimeOffset? LastActiveAt = null);
 internal sealed record UsageProjection(TokenSummary Tokens, IReadOnlyList<DailyUsage> Daily,
     IReadOnlyList<ModelUsage> Models, IReadOnlyList<ProjectUsage> Projects, UsageHistoryStatus History, UsageAnalysisData AnalysisData);
 
@@ -59,7 +59,9 @@ internal static class UsageHistoryProjection
         // Recheck the projection boundary as well as the reader boundary. A
         // workspace-specific snapshot cannot be explained by another workspace
         // or a source whose workspace is unknown.
-        var scoped = MergeWorktrees(entries.Where(e => WorkspaceScope.Contains(workspace, e.Workspace)).ToArray());
+        var scoped = entries.Where(e => WorkspaceScope.Contains(workspace, e.Workspace)).ToArray();
+        if (scoped.Any(e => WorktreeProjects.IsWorktree(e.Workspace)))
+            scoped = ResolveWorktrees(scoped, WorktreeProjects.Resolver([], GitWorktrees.MainRepositoryOf));
         var measured = scoped.GroupBy(e => e.Date).ToDictionary(g => g.Key, g => g.ToArray());
         var legacy = old.Where(day => !measured.TryGetValue(day.Date, out var rows)
             || day.Tokens.VisibleTotalTokens > rows.Sum(row => row.Tokens.VisibleTotalTokens)).ToDictionary(day => day.Date);
@@ -97,20 +99,20 @@ internal static class UsageHistoryProjection
             Price(analysis.Entries.Where(e => predicate(e.Date)), includeMissingRateByModel);
         var eventCounts = contributions.GroupBy(e => UsageCredits.NormalizeModel(e.Model), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Sum(e => e.Events), StringComparer.OrdinalIgnoreCase);
-        var projectBranches = contributions.GroupBy(e => e.Workspace ?? "未知项目", StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.OrderBy(e => e.Date).LastOrDefault(e => e.Branch is not null)?.Branch, StringComparer.OrdinalIgnoreCase);
         var models = analysis.Entries.GroupBy(e => e.Model, StringComparer.OrdinalIgnoreCase)
             .Select(g => new ModelUsage(g.Key, g.Sum(e => e.Tokens), eventCounts.GetValueOrDefault(g.Key))).ToList();
-        var projects = analysis.Entries.GroupBy(e => e.Project ?? "未知项目", StringComparer.OrdinalIgnoreCase).Select(group =>
+        var projects = ProjectTotals(analysis.Entries, contributions, quality);
+        if (projects.Any(project => WorktreeProjects.IsWorktree(project.FullPath)))
         {
-            var priced = UsageAnalysisQuery.Total(group);
-            return new ProjectUsage(group.Key, Path.GetFileName(group.Key), group.Key == "未知项目" ? null : group.Key,
-                priced.Tokens, group.Where(e => e.SessionId is not null).Select(e => e.SessionId).Distinct().Count(),
-                new DateTimeOffset(group.Max(e => e.Date).ToDateTime(TimeOnly.MinValue)), projectBranches.GetValueOrDefault(group.Key),
-                priced.CreditsUsed,
-                group.Any(e => e.Source == "legacy") ? DataQuality.Approximate : quality,
-                UnratedTokens: priced.UnratedTokens);
-        }).ToList();
+            var resolve = WorktreeProjects.Resolver(scoped.Select(e => e.Workspace));
+            if (projects.Any(p => !ReferenceEquals(p.FullPath, resolve(p.FullPath))))
+            {
+                var namedEntries = analysis.Entries.Select(e => resolve(e.Project) is { } path && !ReferenceEquals(path, e.Project)
+                    ? e with { Project = path } : e).ToArray();
+                analysis = analysis with { Entries = namedEntries, ProjectsBeforeNameMatching = projects };
+                projects = ProjectTotals(namedEntries, ResolveWorktrees(contributions, resolve), quality);
+            }
+        }
         var days = Enumerable.Range(0, 182).Select(i => today.AddDays(i - 181)).Select(date =>
         {
             var day = dayRecords.GetValueOrDefault(date);
@@ -122,22 +124,45 @@ internal static class UsageHistoryProjection
         }).ToArray();
         return new(new(Period(d => d == today), Period(d => d >= today.AddDays(-6) && d <= today),
             Period(d => d.Year == today.Year && d.Month == today.Month && d <= today, includeMissingRateByModel: true), Period(_ => true)), days,
-            models.OrderByDescending(e => e.Tokens).ToArray(), projects.OrderByDescending(e => e.Tokens).ToArray(),
+            models.OrderByDescending(e => e.Tokens).ToArray(), projects,
             new(retained, conflicts, legacy.Count), analysis);
     }
 
-    internal static Func<string?, string?> WorktreeResolver(IEnumerable<string?> workspaces) =>
-        WorktreeProjects.Resolver(workspaces, GitWorktrees.MainRepositoryOf);
+    internal static Func<string?, string?> WorktreeResolver(IEnumerable<string?> workspaces)
+    {
+        var verified = WorktreeProjects.Resolver([], GitWorktrees.MainRepositoryOf);
+        var byName = WorktreeProjects.Resolver(workspaces.Select(verified));
+        return path => byName(verified(path));
+    }
+
+    private static ProjectUsage[] ProjectTotals(IReadOnlyList<UsageAnalysisEntry> entries,
+        IReadOnlyList<AttributedUsage> contributions, DataQuality quality)
+    {
+        var projectActivity = contributions.Where(e => e.Tokens.VisibleTotalTokens > 0)
+            .ToLookup(e => e.Workspace ?? "未知项目", StringComparer.OrdinalIgnoreCase);
+        return entries.GroupBy(e => e.Project ?? "未知项目", StringComparer.OrdinalIgnoreCase).Select(group =>
+        {
+            var priced = UsageAnalysisQuery.Total(group);
+            var activity = projectActivity[group.Key].OrderBy(e => e.Date).ThenBy(e => e.LastActiveAt).ToArray();
+            var lastDay = group.Max(e => e.Date);
+            var latest = activity.LastOrDefault();
+            var sessions = group.Select(e => e.SessionId).OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
+            return new ProjectUsage(group.Key, Path.GetFileName(group.Key), group.Key == "未知项目" ? null : group.Key,
+                priced.Tokens, sessions.Length,
+                latest?.Date == lastDay ? latest.LastActiveAt : null, activity.LastOrDefault(e => e.Branch is not null)?.Branch,
+                priced.CreditsUsed,
+                group.Any(e => e.Source == "legacy") ? DataQuality.Approximate : quality,
+                UnratedTokens: priced.UnratedTokens) { SessionIds = sessions };
+        }).OrderByDescending(e => e.Tokens).ToArray();
+    }
 
     /// <summary>
     /// Usage recorded in a T3 Code worktree counts toward the project it was checked out
     /// from. The worktree's branch is dropped so a short-lived task branch does not become
     /// the branch shown for the project.
     /// </summary>
-    private static AttributedUsage[] MergeWorktrees(AttributedUsage[] entries)
+    private static AttributedUsage[] ResolveWorktrees(AttributedUsage[] entries, Func<string?, string?> resolve)
     {
-        if (!entries.Any(e => WorktreeProjects.IsWorktree(e.Workspace))) return entries;
-        var resolve = WorktreeResolver(entries.Select(e => e.Workspace));
         return entries.Select(e => resolve(e.Workspace) is { } project && !ReferenceEquals(project, e.Workspace)
             ? e with { Workspace = project, Branch = null }
             : e).ToArray();

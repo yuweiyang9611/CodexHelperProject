@@ -5,18 +5,19 @@ namespace CodexU.Infrastructure;
 
 public sealed partial class ClaudeCodeUsageReader
 {
+    internal const string IndexFileName = "claude-session-index-v1.json";
     internal TimeProvider Clock { get; init; } = TimeProvider.System;
     internal sealed record ReadMetrics(long TranscriptBytes, int ParsedLines, double ElapsedMilliseconds, long AllocatedBytes);
     internal Action<ReadMetrics>? MetricsObserved { get; init; }
     private sealed record ClaudeEvent(string? Workspace, DateTimeOffset Timestamp, string? Branch,
         string? Model, TokenBreakdown? Tokens, bool Throttled,
         IReadOnlyDictionary<string, int> Tools, IReadOnlyDictionary<string, int> Skills,
-        UsageBreakdownFields? AvailableFields = null, string? MessageId = null);
+        UsageBreakdownFields? AvailableFields = null, string? MessageId = null, bool HasRecordedTimestamp = false);
     private sealed record ClaudeSource(IReadOnlyList<ClaudeEvent> Events, int SkippedLines, long Offset,
         string? Identity = null, int ParserVersion = 0);
     private sealed record ClaudeCacheEntry(long Length, long Modified, string Boundary, ClaudeSource Source, string FileIdentity);
     private sealed record ClaudeIndex(int Version, string Zone, Dictionary<string, ClaudeCacheEntry> Entries);
-    private sealed record Summary(ClaudeEvent Event, int Count, int UsageCount);
+    private sealed record Summary(ClaudeEvent Event, int Count, int UsageCount, DateTimeOffset? LastActiveAt);
     private sealed class Summaries
     {
         internal readonly System.Runtime.CompilerServices.ConditionalWeakTable<ClaudeSource, Summary[]> Values = new();
@@ -30,7 +31,9 @@ public sealed partial class ClaudeCodeUsageReader
                 Tokens = g.All(e => e.Tokens is null) ? null : g.Aggregate(TokenBreakdown.Zero, (sum, e) => sum.Add(e.Tokens ?? TokenBreakdown.Zero)),
                 Tools = g.SelectMany(e => e.Tools).GroupBy(p => p.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(p => p.Key, p => p.Sum(v => v.Value)),
                 Skills = g.SelectMany(e => e.Skills).GroupBy(p => p.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(p => p.Key, p => p.Sum(v => v.Value))
-            }, g.Count(), g.Count(e => e.Tokens is { VisibleTotalTokens: > 0 }))).ToArray());
+            }, g.Count(), g.Count(e => e.Tokens is { VisibleTotalTokens: > 0 }),
+                g.Where(e => e.HasRecordedTimestamp && e.Tokens is { VisibleTotalTokens: > 0 })
+                    .Max(e => (DateTimeOffset?)e.Timestamp))).ToArray());
     private static readonly JsonSerializerOptions IndexJson = new(JsonSerializerDefaults.Web);
 
     private static IEnumerable<ClaudeEvent> DeduplicateUsage(IReadOnlyList<ClaudeEvent> events)
@@ -97,11 +100,12 @@ public sealed partial class ClaudeCodeUsageReader
                 var skills = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
                 CountTools(message, tools, skills);
                 var hasUsage = TryReadUsage(root, message, out var model, out var tokens);
+                var timestamp = ReadTimestamp(root, out var hasRecordedTime);
                 events.Add(new(WorkspaceScope.Normalize(ReadString(root, "cwd") ?? ReadString(root, "projectPath")),
-                    ReadTimestamp(root) ?? new DateTimeOffset(File.GetLastWriteTimeUtc(file)), ReadString(root, "gitBranch"),
+                    timestamp ?? new DateTimeOffset(File.GetLastWriteTimeUtc(file)), ReadString(root, "gitBranch"),
                     hasUsage ? model : null, hasUsage ? tokens : null, ReadLong(root, "apiErrorStatus") == 429, tools, skills,
                     ReadAvailableFields(root, message),
-                    ReadString(message, "id") is { Length: > 0 and <= 256 } messageId ? messageId : null));
+                    ReadString(message, "id") is { Length: > 0 and <= 256 } messageId ? messageId : null, hasRecordedTime));
             }
             catch (JsonException) { skipped++; }
         }
@@ -130,10 +134,12 @@ public sealed partial class ClaudeCodeUsageReader
         && (previous.Identity is null || previous.Identity == next.Identity)
         && next.Events.Count >= previous.Events.Count
         && previous.Events.Zip(next.Events).All(pair =>
-            JsonSerializer.Serialize(pair.First with { AvailableFields = null }, IndexJson)
+            JsonSerializer.Serialize(pair.First with { AvailableFields = null, Workspace = WorkspaceScope.NormalizeStoredPath(pair.First.Workspace) }, IndexJson)
             == JsonSerializer.Serialize(pair.Second with
             {
                 AvailableFields = null,
+                Workspace = WorkspaceScope.NormalizeStoredPath(pair.Second.Workspace),
+                HasRecordedTimestamp = pair.First.HasRecordedTimestamp && pair.Second.HasRecordedTimestamp,
                 // Old ledgers did not persist message IDs. The original measured
                 // fields must still match before a reparse may enrich those rows.
                 MessageId = pair.First.MessageId is null ? null : pair.Second.MessageId
@@ -154,7 +160,7 @@ public sealed partial class ClaudeCodeUsageReader
             return result;
         }
         var root = applicationDataDirectory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "codexU");
-        var indexPath = Path.Combine(root, "claude-session-index-v1.json");
+        var indexPath = Path.Combine(root, IndexFileName);
         var context = UsageReadContext.For(root);
         var schedule = context.Get("validate/claude/" + Path.GetFullPath(paths.ClaudeDirectory), () => new UsageReadContext.ValidationSchedule());
         var validationTime = Clock.GetUtcNow();
@@ -168,7 +174,7 @@ public sealed partial class ClaudeCodeUsageReader
             try
             {
                 var index = JsonSerializer.Deserialize<ClaudeIndex>(await File.ReadAllTextAsync(indexPath, ct), IndexJson);
-                if (index is { Version: 5 } && index.Zone == TimeZoneInfo.Local.Id && index.Entries is not null)
+                if (index is { Version: 6 } && index.Zone == TimeZoneInfo.Local.Id && index.Entries is not null)
                     cached = new(index.Entries.Where(p => p.Value?.Source?.Events is not null
                         && p.Value.Source.Offset >= 0 && p.Value.Source.Offset <= p.Value.Length
                         && p.Value.Source.Events.All(e => e is not null && e.Tools is not null && e.Skills is not null)), StringComparer.OrdinalIgnoreCase);
@@ -223,7 +229,7 @@ public sealed partial class ClaudeCodeUsageReader
                 var temp = indexPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 try
                 {
-                    await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(new ClaudeIndex(5, TimeZoneInfo.Local.Id, next), IndexJson), ct);
+                    await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(new ClaudeIndex(6, TimeZoneInfo.Local.Id, next), IndexJson), ct);
                     File.Move(temp, indexPath, true);
                 }
                 finally { if (File.Exists(temp)) File.Delete(temp); }

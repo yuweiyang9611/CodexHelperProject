@@ -234,7 +234,8 @@ public sealed class CombinedRuntimeSummaryTests
         // Antigravity has no subscription settings and must not suppress Codex + Claude subscription sum.
         Assert.Equal(100d, combined.Summary.Cost.SubscriptionAmount);
         Assert.Empty(combined.Summary.Cost.UnknownSubscriptions);
-        Assert.True(combined.Summary.Cost.IsLowerBound);
+        Assert.False(combined.Summary.Cost.IsLowerBound);
+        Assert.Equal(0.8d, combined.Summary.Cost.PaybackMultiple);
         Assert.Contains("Antigravity：read ok", combined.Summary.Diagnostics);
 
         Assert.Equal(2, combined.Summary.Projects.Count);
@@ -265,6 +266,14 @@ public sealed class CombinedRuntimeSummaryTests
             new RuntimeReadResult(DashboardSnapshot.Empty(AgentRuntime.Antigravity), ReadFailed: true)).Summary;
         Assert.Equal([AgentRuntime.Antigravity], failedAgy.FailedRuntimes);
         Assert.Equal(DataQuality.Partial, failedAgy.Periods.Month.Quality);
+        Assert.False(failedAgy.Cost.IsLowerBound);
+        Assert.Equal(0.8d, failedAgy.Cost.PaybackMultiple);
+
+        var pricedAgy = CombinedRuntimeSummary.Project(codex, claude, Settings, Read(AgentRuntime.Antigravity)).Summary;
+        Assert.Equal(120d, pricedAgy.Periods.Month.Amount);
+        Assert.Equal(80d, pricedAgy.Cost.KnownAmount);
+        Assert.Equal(100d, pricedAgy.Cost.SubscriptionAmount);
+        Assert.Equal(0.8d, pricedAgy.Cost.PaybackMultiple);
     }
 
     private static RuntimeReadResult Read(AgentRuntime runtime, double credits = 1000, long unrated = 0)

@@ -30,7 +30,7 @@ interface Deferred<T> {
 interface PendingRequest {
   resolve: (value: unknown) => void;
   reject: (reason: Error) => void;
-  timer: NodeJS.Timeout;
+  timer: NodeJS.Timeout | undefined;
 }
 
 interface ActiveHostRequest {
@@ -131,12 +131,12 @@ export class SidecarClient extends EventEmitter {
   request(
     method: string,
     payload: JsonObject = {},
-    timeoutMs: number = this.requestTimeoutMs,
+    timeoutMs: number | null = this.requestTimeoutMs,
   ): Promise<unknown> {
     if (this.state !== 'ready' || !this.child) {
       return Promise.reject(new Error('Sidecar is not ready.'));
     }
-    if (timeoutMs <= 0 || !Number.isFinite(timeoutMs)) {
+    if (timeoutMs !== null && (timeoutMs <= 0 || !Number.isFinite(timeoutMs))) {
       return Promise.reject(new RangeError('Sidecar request timeout must be a positive number.'));
     }
 
@@ -150,7 +150,7 @@ export class SidecarClient extends EventEmitter {
     };
 
     return new Promise<unknown>((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const timer = timeoutMs === null ? undefined : setTimeout(() => {
         this.pending.delete(id);
         reject(new Error(`Sidecar request timed out: ${method}`));
         this.emitIdleIfNeeded();

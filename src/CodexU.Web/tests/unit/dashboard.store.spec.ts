@@ -550,6 +550,24 @@ describe('status strip controls', () => {
 })
 
 describe('local operations', () => {
+  it.each(['rates.reset', 'rates.import', 'data.restore'])('keeps edits made before %s returns', async method => {
+    const operation = deferred<unknown>()
+    const current = appSettings({ uiScalePercent: 110, checkForUpdates: false })
+    const updated = { ...current, uiScalePercent: 95 }
+    routeRequests({ 'settings.get': current, [method]: () => operation.promise })
+    const store = useDashboardStore()
+    await store.initialize()
+    const pending = store.runLocalOperation(method)
+    emit('settings.changed', updated)
+    store.settingsDraft!.theme = 'light'
+    operation.resolve({ success: true, message: '完成', settings: updated })
+    await pending
+    expect(store.settings!.theme).toBe(current.theme)
+    expect(store.settingsDraft!.theme).toBe('light')
+    expect(store.settingsDraft!.uiScalePercent).toBe(95)
+    expect(store.settingsDirty).toBe(true)
+  })
+
   it('adopts settings and tolerates legacy todo data returned by the operation', async () => {
     routeRequests({
       'data.restore': {
@@ -653,6 +671,38 @@ describe('compact mode', () => {
 
 describe('loadCombined', () => {
   const combined = { codex: runtimeRead(), claudeCode: runtimeRead() }
+
+  it('drops cleared history immediately and keeps it out if the replacement read fails', async () => {
+    const refreshed = deferred<unknown>()
+    let reads = 0
+    routeRequests({
+      'usage.getCombined': () => ++reads === 1 ? combined : refreshed.promise,
+      'data.clearHistory': { success: true, message: '已清理' },
+    })
+    const store = useDashboardStore()
+    await store.loadCombined()
+    await store.runLocalOperation('data.clearHistory')
+    expect(store.combined).toBeNull()
+    refreshed.reject(new Error('读取超时'))
+    await vi.waitFor(() => expect(store.combinedError).toBe('读取超时'))
+    expect(store.combined).toBeNull()
+  })
+
+  it('discards a read started before the history was cleared and retries with the cleared data', async () => {
+    const oldRead = deferred<unknown>()
+    let reads = 0
+    routeRequests({
+      'usage.getCombined': () => ++reads === 1 ? oldRead.promise : combined,
+      'data.clearHistory': { success: true, message: '已清理' },
+    })
+    const store = useDashboardStore()
+    const loading = store.loadCombined()
+    await store.runLocalOperation('data.clearHistory')
+    oldRead.resolve({ ...combined, codex: runtimeRead({ snapshot: snapshot({ diagnostics: ['old history'] }) }) })
+    await loading
+    expect(reads).toBe(2)
+    expect(store.combined).toEqual(combined)
+  })
 
   it('fetches both runtimes and stores them without touching the single-runtime slice', async () => {
     const loaded = snapshot({ refreshedAt: '2026-07-14T00:00:00Z' })
