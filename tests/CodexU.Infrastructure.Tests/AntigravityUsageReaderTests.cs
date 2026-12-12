@@ -70,18 +70,19 @@ public sealed class AntigravityUsageReaderTests : IDisposable
 
         Assert.True(AntigravityGenMetadataParser.TryParse(call2, out var parsed2, out var malformed2));
         Assert.False(malformed2);
-        Assert.Equal("Gemini 4 Neon (High)", parsed2.Model);
+        Assert.Equal("gemini-4-neon", parsed2.Model);
         Assert.Equal("resp-2", parsed2.ResponseId);
-        Assert.Equal(3_681, parsed2.Tokens.InputTokens);
+        Assert.Equal(12_264, parsed2.Tokens.InputTokens);
+        Assert.Equal(3_681, parsed2.Tokens.UncachedInputTokens);
         Assert.Equal(8_583, parsed2.Tokens.CachedInputTokens);
         Assert.Equal(68, parsed2.Tokens.OutputTokens);
         Assert.Equal(20, parsed2.Tokens.ReasoningOutputTokens);
-        Assert.Equal(3_749, parsed2.Tokens.TotalTokens);
+        Assert.Equal(12_332, parsed2.Tokens.TotalTokens);
 
-        Assert.Equal(14_321, parsed1.Tokens.InputTokens + parsed2.Tokens.InputTokens);
+        Assert.Equal(22_904, parsed1.Tokens.InputTokens + parsed2.Tokens.InputTokens);
         Assert.Equal(385, parsed1.Tokens.OutputTokens + parsed2.Tokens.OutputTokens);
         Assert.Equal(291, parsed1.Tokens.ReasoningOutputTokens + parsed2.Tokens.ReasoningOutputTokens);
-        Assert.Equal(14_706, parsed1.Tokens.TotalTokens + parsed2.Tokens.TotalTokens);
+        Assert.Equal(23_289, parsed1.Tokens.TotalTokens + parsed2.Tokens.TotalTokens);
 
         Assert.False(AntigravityGenMetadataParser.TryParse(interrupted, out _, out var malformed3));
         Assert.False(malformed3);
@@ -100,8 +101,8 @@ public sealed class AntigravityUsageReaderTests : IDisposable
         Assert.True(AntigravityGenMetadataParser.TryParse(blob, out var parsed, out _));
 
         Assert.Equal(expected, parsed.Model);
-        Assert.Equal(expected.StartsWith("claude-", StringComparison.Ordinal),
-            UsageCredits.FindRate(parsed.Model, new DateOnly(2026, 11, 1)) is not null);
+        Assert.Equal(expected != "gemini-custom-high",
+            UsageCredits.FindRate(parsed.Model, new DateOnly(2026, 12, 12)) is not null);
     }
 
     [Fact]
@@ -174,27 +175,36 @@ public sealed class AntigravityUsageReaderTests : IDisposable
 
         var first = await reader.ReadAsync();
         Assert.Equal(DataQuality.Detailed, first.Tokens.Today.Quality);
-        Assert.Equal(17_206, first.Tokens.Today.Tokens);
-        Assert.Equal(17_206, first.Tokens.Today.UnratedTokens);
-        Assert.Equal(0d, first.Tokens.Today.CreditsUsed);
-        Assert.Equal(17_206, first.Tokens.Month.Tokens);
+        Assert.Equal(26_289, first.Tokens.Today.Tokens);
+        Assert.Equal(3_000, first.Tokens.Today.UnratedTokens);
+        var expectedCredits = (14_321 * 75d + 8_583 * 3.75d + 385 * 375d) / 1_000_000;
+        Assert.Equal(expectedCredits, first.Tokens.Today.CreditsUsed, 10);
+        Assert.Equal(26_289, first.Tokens.Month.Tokens);
         Assert.Equal(2, first.Projects.Count);
 
         var repo = Assert.Single(first.Projects, p => p.Name == "SampleRepo");
         Assert.Equal(@"D:\Workspace\SampleRepo", repo.FullPath);
-        Assert.Equal(14_706, repo.Tokens);
-        Assert.Equal(ProjectCostStatus.Unknown, repo.CostStatus);
-        Assert.Null(repo.CreditsUsed);
+        Assert.Equal(23_289, repo.Tokens);
+        Assert.Equal(ProjectCostStatus.Known, repo.CostStatus);
+        Assert.Equal(expectedCredits, repo.CreditsUsed!.Value, 10);
+        Assert.Equal(2, Assert.Single(first.Models, m => m.Model == "gemini-4-neon").EventCount);
+        var query = UsageAnalysisQuery.Execute(first.AnalysisData, new(AgentRuntime.Antigravity, Model: "gemini-4-neon"));
+        var session = Assert.Single(query.Sessions);
+        var member = Assert.Single(session.Members);
+        var contribution = Assert.Single(member.Contributions);
+        Assert.Equal(23_289, contribution.Tokens);
+        Assert.Equal(expectedCredits, contribution.CreditsUsed!.Value, 10);
 
         var app = Assert.Single(first.Projects, p => p.Name == "My App");
         Assert.Equal(@"D:\Workspace\My App", app.FullPath);
-        Assert.Equal(2_500, app.Tokens);
+        Assert.Equal(3_000, app.Tokens);
 
         Assert.Equal(2, first.IndexStatus.ParsedFiles);
         Assert.Equal(0, first.IndexStatus.ReusedFiles);
 
         var second = await reader.ReadAsync();
-        Assert.Equal(17_206, second.Tokens.Today.Tokens);
+        Assert.Equal(26_289, second.Tokens.Today.Tokens);
+        Assert.Equal(expectedCredits, second.Tokens.Today.CreditsUsed, 10);
         Assert.Equal(0, second.IndexStatus.ParsedFiles);
         Assert.Equal(2, second.IndexStatus.ReusedFiles);
 
@@ -205,6 +215,32 @@ public sealed class AntigravityUsageReaderTests : IDisposable
         Assert.Equal(2, afterRebuild.IndexStatus.ParsedFiles);
         Assert.Equal(0, afterRebuild.IndexStatus.ReusedFiles);
         Assert.Equal(first.Tokens.Lifetime.Tokens, afterRebuild.Tokens.Lifetime.Tokens);
+    }
+
+    [Fact]
+    public async Task MissingSummaryTimeUsesFileDateForPricingAndReparsesTheOldCache()
+    {
+        var root = Path.Combine(_tempRoot, "antigravity-cli");
+        var data = Path.Combine(_tempRoot, "data");
+        CreateSummariesDb(root, [("sample", "[]", "0001-01-01T00:00:00Z", null)]);
+        CreateConversationDb(root, "sample",
+            [BuildGenMetadataBlob("gemini-4-carbon", null, 100, 250, 30, 10, 20, "call", false)]);
+        File.SetLastWriteTime(Path.Combine(root, "conversations", "sample.db"), new DateTime(2026, 12, 1, 12, 0, 0));
+        var reader = new AntigravityUsageReader([root], applicationDataDirectory: data);
+        var first = await reader.ReadAsync();
+        var file = Path.Combine(data, AntigravityUsageReader.IndexFileName);
+        var oldCache = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(file))!;
+        oldCache["version"] = 1;
+        await File.WriteAllTextAsync(file, oldCache.ToJsonString());
+        UsageReadContext.Invalidate(data);
+
+        var reread = await reader.ReadAsync();
+        Assert.Equal(1, reread.IndexStatus.ParsedFiles);
+        Assert.Equal(380, reread.Tokens.Lifetime.Tokens);
+        var entry = Assert.Single(reread.AnalysisData!.Entries);
+        Assert.Equal(new DateOnly(2026, 12, 1), entry.Date);
+        Assert.Equal(100d, entry.Rate!.InputCreditsPerMillion);
+        Assert.Equal(first.Tokens.Lifetime.CreditsUsed, reread.Tokens.Lifetime.CreditsUsed);
     }
 
     [Fact]

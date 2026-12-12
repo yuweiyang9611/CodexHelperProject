@@ -505,8 +505,9 @@ public sealed class UsageMathTests
     [Fact]
     public void BuiltInCatalog_IdentifiesCurrentOfficialOpenAiCatalog()
     {
-        Assert.Equal("2026.11.2", UsageCredits.BuiltInCatalog.CatalogVersion);
-        Assert.Equal(new DateOnly(2026, 11, 27), UsageCredits.BuiltInCatalog.PublishedOn);
+        Assert.Equal("2026.12.1", UsageCredits.BuiltInCatalog.CatalogVersion);
+        Assert.Equal(new DateOnly(2026, 12, 12), UsageCredits.BuiltInCatalog.PublishedOn);
+        Assert.Equal(65, UsageCredits.BuiltInCatalog.RateCount);
         Assert.Contains("OpenAI API Standard", UsageCredits.BuiltInCatalog.Source, StringComparison.Ordinal);
 
         var astra = Assert.Single(UsageCredits.BuiltInRates, rate => rate.Model == "gpt-6-astra");
@@ -1055,6 +1056,7 @@ public sealed class UsageMathTests
     [InlineData("claude-haiku-4-5-20251001", ModelLineage.Anthropic)]
     [InlineData("gpt-5.2", ModelLineage.OpenAi)]
     [InlineData("gpt-image-2.0-text", ModelLineage.OpenAi)]
+    [InlineData("gemini-4-neon", ModelLineage.Google)]
     [InlineData("archive-model", ModelLineage.Unknown)]
     [InlineData("", ModelLineage.Unknown)]
     public void LineageOf_ClassifiesByVendorNamespace(string model, ModelLineage expected) =>

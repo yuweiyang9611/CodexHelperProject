@@ -16,8 +16,8 @@ internal readonly record struct AntigravityModelCall(
 /// - 1.19 = model id (e.g. "gemini-4-neon")
 /// - 1.21 = display name fallback (e.g. "Gemini 4 Neon (High)")
 /// - 1.4  = usage submessage:
-///     - 1.4.2  = input tokens (includes cache read)
-///     - 1.4.5  = cache read tokens (subset of input)
+///     - 1.4.2  = uncached input tokens
+///     - 1.4.5  = cache read tokens, reported separately
 ///     - 1.4.3  = output tokens (includes thinking)
 ///     - 1.4.9  = thinking tokens
 ///     - 1.4.10 = visible output tokens (1.4.3 = 1.4.9 + 1.4.10)
@@ -75,17 +75,20 @@ internal static class AntigravityGenMetadataParser
 
         if (!foundWrapper || !hasUsage) return false;
 
-        var total = usage.InputTokens + usage.OutputTokens;
+        // Antigravity reports uncached and cached input separately. TokenBreakdown
+        // expects inclusive input, even when more tokens were read from cache than sent fresh.
+        var input = usage.InputTokens + usage.CacheReadTokens;
+        var total = input + usage.OutputTokens;
         if (total <= 0) return false;
 
         var model = !string.IsNullOrWhiteSpace(modelId)
             ? RateModelId(modelId.Trim())
             : !string.IsNullOrWhiteSpace(displayName)
-                ? displayName.Trim()
+                ? RateModelId(displayName.Trim())
                 : "antigravity-unknown";
         var responseId = string.IsNullOrWhiteSpace(usage.ResponseId) ? null : usage.ResponseId.Trim();
         var breakdown = new TokenBreakdown(
-            usage.InputTokens,
+            input,
             usage.CacheReadTokens,
             usage.OutputTokens,
             usage.ThinkingTokens,
@@ -99,11 +102,17 @@ internal static class AntigravityGenMetadataParser
     /// <summary>
     /// Antigravity appends the reasoning effort to the Claude models it hosts
     /// (<c>claude-opus-5-5-high</c>). The effort does not change the price, and built-in
-    /// rates match exact ids, so the suffix would leave these calls unrated. Gemini ids
-    /// arrive without it and are left untouched.
+    /// rates match exact ids. Some Gemini calls only carry a display name with the
+    /// effort in parentheses, such as "Gemini 4 Neon (High)".
     /// </summary>
     internal static string RateModelId(string modelId)
     {
+        if (modelId.StartsWith("Gemini 4 ", StringComparison.OrdinalIgnoreCase) && modelId.EndsWith(')'))
+        {
+            var start = modelId.LastIndexOf(" (", StringComparison.Ordinal);
+            if (start > 0 && EffortSuffixes.Contains("-" + modelId[(start + 2)..^1], StringComparer.OrdinalIgnoreCase))
+                return UsageCredits.NormalizeModel(modelId[..start]);
+        }
         if (!modelId.StartsWith("claude-", StringComparison.OrdinalIgnoreCase)) return modelId;
         foreach (var suffix in EffortSuffixes)
         {

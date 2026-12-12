@@ -15,7 +15,8 @@ namespace CodexU.Infrastructure;
 public sealed class AntigravityUsageReader : ILocalUsageReader
 {
     internal const string IndexFileName = "antigravity-session-index-v1.json";
-    private const int CacheVersion = 1;
+    // v1 stored uncached input in the inclusive TokenBreakdown.InputTokens field.
+    private const int CacheVersion = 2;
     private static readonly JsonSerializerOptions IndexJson = new(JsonSerializerDefaults.Web);
 
     private readonly IReadOnlyList<string> _rootDirectories;
@@ -216,27 +217,38 @@ public sealed class AntigravityUsageReader : ILocalUsageReader
             memory.Stamp = UsageReadContext.Stamp(indexPath);
         }
 
-        var deduplicated = DeduplicateByResponseId(observations);
+        // Every call in a conversation shares its observed date. Combine like-priced
+        // calls after deduplication so a query page does not repeat the same rate
+        // thousands of times and exceed the Sidecar frame limit.
+        var buckets = DeduplicateByResponseId(observations)
+            .Where(item => WorkspaceScope.Contains(_defaultWorkspace, item.Workspace))
+            .GroupBy(item => new
+            {
+                item.ConversationId,
+                item.ParentConversationId,
+                Workspace = WorkspaceScope.NormalizeStoredPath(item.Workspace),
+                Date = DateOnly.FromDateTime(item.Timestamp.LocalDateTime),
+                item.Model
+            });
         var attributed = new List<AttributedUsage>();
         var usageEvents = 0;
 
-        foreach (var item in deduplicated)
+        foreach (var bucket in buckets)
         {
-            if (!WorkspaceScope.Contains(_defaultWorkspace, item.Workspace)) continue;
-            usageEvents++;
-            var date = DateOnly.FromDateTime(item.Timestamp.ToLocalTime().Date);
+            var item = bucket.Key;
+            usageEvents += bucket.Count();
             attributed.Add(new(
                 item.ConversationId,
-                WorkspaceScope.NormalizeStoredPath(item.Workspace),
-                date,
+                item.Workspace,
+                item.Date,
                 item.Model,
-                item.Tokens,
-                1,
+                bucket.Aggregate(TokenBreakdown.Zero, (sum, call) => sum.Add(call.Tokens)),
+                bucket.Count(),
                 SourceKind: "live",
                 Feature: item.ParentConversationId is null ? "tasks" : "subagents",
                 ParentSessionId: item.ParentConversationId,
                 AvailableFields: UsageBreakdownFields.Input | UsageBreakdownFields.CachedInput | UsageBreakdownFields.Output,
-                LastActiveAt: item.Timestamp));
+                LastActiveAt: bucket.Max(call => call.Timestamp)));
         }
 
         var quality = skippedFiles > 0 || malformedRows > 0
@@ -516,7 +528,9 @@ public sealed class AntigravityUsageReader : ILocalUsageReader
                 if (DateTimeOffset.TryParse(text.Trim(), CultureInfo.InvariantCulture,
                     DateTimeStyles.AssumeUniversal, out var parsed))
                 {
-                    return parsed;
+                    // An unset summary can contain the year-one sentinel. Use the
+                    // conversation file's timestamp just as for a missing value.
+                    return parsed.Year == 1 ? null : parsed;
                 }
 
                 return long.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var numericText)

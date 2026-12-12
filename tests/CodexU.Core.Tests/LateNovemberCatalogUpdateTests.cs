@@ -78,9 +78,9 @@ public sealed class LateNovemberCatalogUpdateTests
     }
 
     [Theory]
-    // The healthcare configurations and Ultrafast are separate API models or tiers.
-    [InlineData("gpt-6.2-astra-healthcare")]
-    [InlineData("gpt-6.2-sol-healthcare")]
+    // Specialized configurations require their own exact row.
+    [InlineData("gpt-6.2-astra-healthcare-preview")]
+    [InlineData("gpt-6.2-sol-healthcare-fast")]
     [InlineData("gpt-6.2-sol-ultrafast")]
     public void ModelsWithoutAnOfficialRate_DoNotBorrowAPrice(string model)
     {

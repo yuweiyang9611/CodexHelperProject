@@ -6,6 +6,7 @@ public enum ModelLineage
     Unknown,
     OpenAi,
     Anthropic,
+    Google,
 }
 
 public sealed record ModelCreditRate(
@@ -91,6 +92,10 @@ public static class UsageCredits
     private const string Catalog2026101Version = "2026.10.1";
     private const string Catalog2026111Version = "2026.11.1";
     private const string Catalog2026112Version = "2026.11.2";
+    private const string Catalog2026121Version = "2026.12.1";
+    private const string CatalogGoogle2026121Version = "google-2026.12.1";
+    private const string GoogleStandardSource = "Google Gemini Developer API 官方 Standard 价目与发布记录";
+    private const string OpenAiSpecializedSource = "OpenAI API 官方专业模型 Standard 短上下文价目与发布记录";
     private const string OpenAiStandardSource = "OpenAI API 官方 Standard 短上下文价目与 Changelog";
     private const string OpenAiSolPromotionSource =
         "OpenAI API 官方 Standard 短上下文价目（GPT-5.6 Sol 促销价，至少持续至 2026-11-21）";
@@ -100,11 +105,8 @@ public static class UsageCredits
         "OpenAI API 官方专业模型价目与 Changelog（GPT-6 Rosalind 自 2026-10-30 发布）";
     private const string CodexAutoReviewSource =
         "Codex 自动审查：使用 ChatGPT 登录时不计费，按 0 计（OpenAI 价目页未列出单价）";
-    // Shown in the settings page for the built-in catalog as a whole. The per-row
-    // Source still names each vendor's own table; this only has to stop claiming the
-    // combined catalog is OpenAI-only now that it spans more than one lineage.
     private const string BuiltInCatalogSource =
-        "内置费率目录（OpenAI API Standard 短上下文价目 + 历史 Credits 参考表 + Anthropic 公布价目）";
+        "内置费率目录（OpenAI API Standard 短上下文、Anthropic、Google Gemini 与历史 Credits 参考表）";
     private const string CatalogAnthropic2026071Version = "anthropic-2026.07.1";
     private const string CatalogAnthropic2026071Source = "Anthropic 公布的 Claude API 价目";
     private const string CatalogAnthropic2026101Version = "anthropic-2026.10.1";
@@ -112,7 +114,7 @@ public static class UsageCredits
     private const string CatalogAnthropic2026111Version = "anthropic-2026.11.1";
     private const string CatalogAnthropic2026111Source = "Anthropic 官方 Claude API 模型页与发布记录（短上下文基础价格）";
     private const string CatalogAnthropic2026112Version = "anthropic-2026.11.2";
-    public const string CurrentCatalogVersion = Catalog2026112Version;
+    public const string CurrentCatalogVersion = Catalog2026121Version;
     public const string CurrentCatalogSource = BuiltInCatalogSource;
 
     // Cache writes are priced as a fixed multiple of the model's base input rate
@@ -157,32 +159,49 @@ public static class UsageCredits
         // rows convert the official Standard, short-context prices at ingestion.
         // Keep the original undated rows above: dated rows replay each price change
         // without rewriting usage that predates the official effective date.
-        OpenAiApi(Catalog2026031Version, OpenAiStandardSource, new DateOnly(2026, 3, 17), "gpt-5.4-mini", 0.75d, 0.075d, 4.5d),
-        OpenAiApi(Catalog2026072Version, OpenAiStandardSource, new DateOnly(2026, 7, 30), "gpt-5.6-terra", 2d, 0.2d, 12d),
-        OpenAiApi(Catalog2026072Version, OpenAiStandardSource, new DateOnly(2026, 7, 30), "gpt-5.6-luna", 0.2d, 0.02d, 1.2d),
-        OpenAiApi(Catalog2026081Version, OpenAiStandardSource, new DateOnly(2026, 8, 7), "gpt-5.6-cyber", 12.5d, 1.25d, 75d),
+        ApiRate(Catalog2026031Version, OpenAiStandardSource, new DateOnly(2026, 3, 17), "gpt-5.4-mini", 0.75d, 0.075d, 4.5d),
+        ApiRate(Catalog2026072Version, OpenAiStandardSource, new DateOnly(2026, 7, 30), "gpt-5.6-terra", 2d, 0.2d, 12d),
+        ApiRate(Catalog2026072Version, OpenAiStandardSource, new DateOnly(2026, 7, 30), "gpt-5.6-luna", 0.2d, 0.02d, 1.2d),
+        ApiRate(Catalog2026081Version, OpenAiStandardSource, new DateOnly(2026, 8, 7), "gpt-5.6-cyber", 12.5d, 1.25d, 75d),
         // Daybreak aliases are intentionally rows rather than permanent canonical
         // mappings: OpenAI says each alias can retarget, so future changes append a
         // dated row and do not reprice historical requests made through the alias.
-        OpenAiApi(Catalog2026081Version, OpenAiStandardSource, new DateOnly(2026, 8, 7), "gpt-daybreak-blue", 5d, 0.5d, 30d),
-        OpenAiApi(Catalog2026081Version, OpenAiStandardSource, new DateOnly(2026, 8, 7), "gpt-daybreak-red", 12.5d, 1.25d, 75d),
-        OpenAiApi(Catalog2026082Version, OpenAiSolPromotionSource, new DateOnly(2026, 8, 21), "gpt-5.6-sol", 4d, 0.4d, 20d),
-        OpenAiApi(Catalog2026082Version, OpenAiSolPromotionSource, new DateOnly(2026, 8, 21), "gpt-daybreak-blue", 4d, 0.4d, 20d),
-        OpenAiApi(Catalog2026091Version, OpenAiStandardSource, new DateOnly(2026, 9, 3), "gpt-6-astra", 10d, 1d, 50d),
+        ApiRate(Catalog2026081Version, OpenAiStandardSource, new DateOnly(2026, 8, 7), "gpt-daybreak-blue", 5d, 0.5d, 30d),
+        ApiRate(Catalog2026081Version, OpenAiStandardSource, new DateOnly(2026, 8, 7), "gpt-daybreak-red", 12.5d, 1.25d, 75d),
+        ApiRate(Catalog2026082Version, OpenAiSolPromotionSource, new DateOnly(2026, 8, 21), "gpt-5.6-sol", 4d, 0.4d, 20d),
+        ApiRate(Catalog2026082Version, OpenAiSolPromotionSource, new DateOnly(2026, 8, 21), "gpt-daybreak-blue", 4d, 0.4d, 20d),
+        ApiRate(Catalog2026091Version, OpenAiStandardSource, new DateOnly(2026, 9, 3), "gpt-6-astra", 10d, 1d, 50d),
         // Official release and Standard short-context pricing: 2026-09-22.
         // https://developers.openai.com/api/docs/changelog
-        OpenAiApi(Catalog2026092Version, OpenAiStandardSource, new DateOnly(2026, 9, 22), "gpt-6-sol", 2d, 0.2d, 10d),
-        OpenAiApi(Catalog2026092Version, OpenAiStandardSource, new DateOnly(2026, 9, 22), "gpt-6-luna", 0.1d, 0.01d, 0.5d),
+        ApiRate(Catalog2026092Version, OpenAiStandardSource, new DateOnly(2026, 9, 22), "gpt-6-sol", 2d, 0.2d, 10d),
+        ApiRate(Catalog2026092Version, OpenAiStandardSource, new DateOnly(2026, 9, 22), "gpt-6-luna", 0.1d, 0.01d, 0.5d),
         // GPT-6.1 Sol is distinct from GPT-6 Sol, including its lower cache-read price.
-        OpenAiApi(Catalog2026101Version, OpenAiStandardSource, new DateOnly(2026, 9, 29), "gpt-6.1-sol", 2d, 0.1d, 10d),
+        ApiRate(Catalog2026101Version, OpenAiStandardSource, new DateOnly(2026, 9, 29), "gpt-6.1-sol", 2d, 0.1d, 10d),
         // Billing begins Oct 5; do not guess a price for the earlier release period.
-        OpenAiApi(Catalog2026101Version, OpenAiRosalindSource, new DateOnly(2026, 10, 5), "gpt-rosalind-research", 5d, 0.5d, 25d),
-        OpenAiApi(Catalog2026111Version, OpenAiStandardSource, new DateOnly(2026, 10, 26), "gpt-6.1-terra", 1d, 0.05d, 5d),
-        OpenAiApi(Catalog2026111Version, OpenAi6RosalindSource, new DateOnly(2026, 10, 30), "gpt-6-rosalind", 15d, 1.5d, 75d),
+        ApiRate(Catalog2026101Version, OpenAiRosalindSource, new DateOnly(2026, 10, 5), "gpt-rosalind-research", 5d, 0.5d, 25d),
+        ApiRate(Catalog2026111Version, OpenAiStandardSource, new DateOnly(2026, 10, 26), "gpt-6.1-terra", 1d, 0.05d, 5d),
+        ApiRate(Catalog2026111Version, OpenAi6RosalindSource, new DateOnly(2026, 10, 30), "gpt-6-rosalind", 15d, 1.5d, 75d),
         // Released 2026-11-17 (API changelog); Standard short-context (<=272K input)
         // prices from the API pricing page. GPT-6.2 Sol keeps GPT-6.1 Sol's prices.
-        OpenAiApi(Catalog2026112Version, OpenAiStandardSource, new DateOnly(2026, 11, 17), "gpt-6.2-astra", 8d, 0.4d, 40d),
-        OpenAiApi(Catalog2026112Version, OpenAiStandardSource, new DateOnly(2026, 11, 17), "gpt-6.2-sol", 2d, 0.1d, 10d),
+        ApiRate(Catalog2026112Version, OpenAiStandardSource, new DateOnly(2026, 11, 17), "gpt-6.2-astra", 8d, 0.4d, 40d),
+        ApiRate(Catalog2026112Version, OpenAiStandardSource, new DateOnly(2026, 11, 17), "gpt-6.2-sol", 2d, 0.1d, 10d),
+        ApiRate(Catalog2026121Version, OpenAiStandardSource, new DateOnly(2026, 12, 11), "gpt-6.3-astra", 8d, 0.4d, 40d),
+        // The GPT-5.6 Sol promotion ran through November 30.
+        ApiRate(Catalog2026121Version, OpenAiStandardSource, new DateOnly(2026, 12, 1), "gpt-5.6-sol", 5d, 0.5d, 30d),
+        // The specialized price list quotes each configuration separately.
+        ApiRate(Catalog2026121Version, OpenAiSpecializedSource, new DateOnly(2026, 9, 17), "gpt-6-astra-law", 10d, 1d, 50d),
+        ApiRate(Catalog2026121Version, OpenAiSpecializedSource, new DateOnly(2026, 11, 5), "gpt-6-cyber", 20d, 2d, 100d),
+        ApiRate(Catalog2026121Version, OpenAiSpecializedSource, new DateOnly(2026, 11, 17), "gpt-6.2-astra-law", 8d, 0.4d, 40d),
+        ApiRate(Catalog2026121Version, OpenAiSpecializedSource, new DateOnly(2026, 11, 24), "gpt-6-astra-healthcare", 10d, 1d, 50d),
+        ApiRate(Catalog2026121Version, OpenAiSpecializedSource, new DateOnly(2026, 11, 24), "gpt-6.1-sol-healthcare", 2d, 0.1d, 10d),
+        ApiRate(Catalog2026121Version, OpenAiSpecializedSource, new DateOnly(2026, 11, 24), "gpt-6.2-astra-healthcare", 8d, 0.4d, 40d),
+        ApiRate(Catalog2026121Version, OpenAiSpecializedSource, new DateOnly(2026, 11, 24), "gpt-6.2-sol-healthcare", 2d, 0.1d, 10d),
+        ApiRate(Catalog2026121Version, OpenAiSpecializedSource, new DateOnly(2026, 12, 11), "gpt-6.1-terra-healthcare", 1d, 0.05d, 5d),
+        ApiRate(Catalog2026121Version, OpenAiSpecializedSource, new DateOnly(2026, 12, 11), "gpt-6-luna-healthcare", 0.1d, 0.01d, 0.5d),
+        ApiRate(Catalog2026121Version, OpenAiSpecializedSource, new DateOnly(2026, 12, 11), "gpt-6.3-astra-healthcare", 8d, 0.4d, 40d),
+        // The new promotional rate has no documented start date. Apply it from verification.
+        ApiRate(Catalog2026121Version, "OpenAI API 官方专业模型促销价（2026-12-12 核对）",
+            new DateOnly(2026, 12, 12), "gpt-6-rosalind", 10d, 1d, 50d),
         // Codex's automatic review runs under this alias rather than a published API
         // model. It is not charged for ChatGPT sign-ins, so count it as free instead of
         // leaving it unrated or borrowing the price of whichever model it points to.
@@ -216,7 +235,15 @@ public static class UsageCredits
         // Released 2026-11-09 at US$8 / US$40 per MTok (release notes), cache reads US$0.20.
         // Fable and Mythos 5.2 are one model with the same price; earlier usage stays unrated.
         BuiltIn(CatalogAnthropic2026112Version, CatalogAnthropic2026101Source, new DateOnly(2026, 11, 9), "claude-fable-5-2", 200d, 5d, 1_000d),
-        BuiltIn(CatalogAnthropic2026112Version, CatalogAnthropic2026101Source, new DateOnly(2026, 11, 9), "claude-mythos-5-2", 200d, 5d, 1_000d)
+        BuiltIn(CatalogAnthropic2026112Version, CatalogAnthropic2026101Source, new DateOnly(2026, 11, 9), "claude-mythos-5-2", 200d, 5d, 1_000d),
+
+        // Argon and Carbon had introductory pricing through November 30.
+        ApiRate(CatalogGoogle2026121Version, GoogleStandardSource, new DateOnly(2026, 10, 13), "gemini-4-argon", 2d, 0.1d, 10d),
+        ApiRate(CatalogGoogle2026121Version, GoogleStandardSource, new DateOnly(2026, 11, 10), "gemini-4-carbon", 2d, 0.1d, 10d),
+        ApiRate(CatalogGoogle2026121Version, GoogleStandardSource, new DateOnly(2026, 11, 12), "gemini-4-hydrogen", 1.5d, 0.075d, 7.5d),
+        ApiRate(CatalogGoogle2026121Version, GoogleStandardSource, new DateOnly(2026, 11, 18), "gemini-4-neon", 3d, 0.15d, 15d),
+        ApiRate(CatalogGoogle2026121Version, GoogleStandardSource, new DateOnly(2026, 12, 1), "gemini-4-argon", 4d, 0.2d, 20d),
+        ApiRate(CatalogGoogle2026121Version, GoogleStandardSource, new DateOnly(2026, 12, 1), "gemini-4-carbon", 4d, 0.2d, 20d)
     ];
 
     public static IReadOnlyList<ModelCreditRate> BuiltInRates => Rates;
@@ -251,7 +278,7 @@ public static class UsageCredits
         RateCatalogSchemaVersion,
         CurrentCatalogVersion,
         BuiltInCatalogSource,
-        new DateOnly(2026, 11, 27),
+        new DateOnly(2026, 12, 12),
         Rates.Count);
 
     public static RateCatalogSnapshot CatalogSnapshot => new(BuiltInCatalog, Rates);
@@ -366,6 +393,10 @@ public static class UsageCredits
         if (normalized.StartsWith("claude-", StringComparison.Ordinal))
         {
             return ModelLineage.Anthropic;
+        }
+        if (normalized.StartsWith("gemini-", StringComparison.Ordinal))
+        {
+            return ModelLineage.Google;
         }
 
         return normalized.StartsWith("gpt-", StringComparison.Ordinal)
@@ -686,7 +717,7 @@ public static class UsageCredits
         double output) =>
         new(model, input, cachedInput, output, effectiveFrom, source, catalogVersion, "exact");
 
-    private static ModelCreditRate OpenAiApi(
+    private static ModelCreditRate ApiRate(
         string catalogVersion,
         string source,
         DateOnly effectiveFrom,

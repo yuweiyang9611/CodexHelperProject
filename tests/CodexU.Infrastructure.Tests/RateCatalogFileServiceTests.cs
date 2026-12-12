@@ -101,6 +101,10 @@ public sealed class RateCatalogFileServiceTests
     [InlineData("claude-sonnet-5-5", 9, 28, 50d, 5d, 250d, "anthropic-2026.10.1")]
     [InlineData("gpt-6.2-astra", 11, 17, 200d, 10d, 1_000d, "2026.11.2")]
     [InlineData("gpt-6.2-sol", 11, 17, 50d, 2.5d, 250d, "2026.11.2")]
+    [InlineData("gpt-6.3-astra", 12, 11, 200d, 10d, 1_000d, "2026.12.1")]
+    [InlineData("gpt-6.3-astra-healthcare", 12, 11, 200d, 10d, 1_000d, "2026.12.1")]
+    [InlineData("gemini-4-neon", 11, 18, 75d, 3.75d, 375d, "google-2026.12.1")]
+    [InlineData("gemini-4-hydrogen", 11, 12, 37.5d, 1.875d, 187.5d, "google-2026.12.1")]
     [InlineData("claude-fable-5-2", 11, 9, 200d, 5d, 1_000d, "anthropic-2026.11.2")]
     [InlineData("claude-mythos-5-2", 11, 9, 200d, 5d, 1_000d, "anthropic-2026.11.2")]
     public async Task ExportAndImportAsync_RoundTripsNewOfficialRatesWithoutChangingProvenance(

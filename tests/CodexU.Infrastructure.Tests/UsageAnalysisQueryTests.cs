@@ -221,6 +221,8 @@ public sealed class UsageAnalysisQueryTests
     [InlineData("claude-mythos-5-1", AgentRuntime.ClaudeCode, 9, 1, 10d, 0.25d, "anthropic-2026.10.1")]
     [InlineData("claude-opus-5-5", AgentRuntime.ClaudeCode, 9, 22, 4d, 0.2d, "anthropic-2026.10.1")]
     [InlineData("claude-sonnet-5-5", AgentRuntime.ClaudeCode, 9, 28, 2d, 0.2d, "anthropic-2026.10.1")]
+    [InlineData("gpt-6.3-astra", AgentRuntime.Codex, 12, 11, 8d, 0.4d, "2026.12.1")]
+    [InlineData("gemini-4-neon", AgentRuntime.Antigravity, 11, 18, 3d, 0.15d, "google-2026.12.1")]
     public void CurrentCatalog_RepricesRetainedCacheUsageOnlyFromTheOfficialEffectiveDate(
         string model, AgentRuntime runtime, int month, int day, double inputDollars, double cachedDollars, string version)
     {

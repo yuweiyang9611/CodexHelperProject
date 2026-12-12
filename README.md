@@ -5,7 +5,7 @@
 
 codexU Windows 参考 [shanggqm/codexU](https://github.com/shanggqm/codexU) 的产品设计，并吸收 [liu1198767931-bit/codexU-windows](https://github.com/liu1198767931-bit/codexU-windows) 的 Windows 功能边界。v0.5.0 是 WPF/WebView2 版本；从 v0.6.0-beta.1 起，公开发布切换为内置 Chromium 的 Electron 宿主，继续使用 Vue 3，并将 .NET 保留为独立 Sidecar 后端（当前为 .NET 11）。已有 v0.5.0 不会被新链路覆盖。
 
-当前版本 **0.6.15** 将可识别归属的 T3 Code worktree 用量计入所属项目，减少「三运行时」项目排行中的重复条目。参见 [0.6.15 发布说明](docs/release-0.6.15.md)、[0.6.14 发布说明](docs/release-0.6.14.md)、[0.6.13 发布说明](docs/release-0.6.13.md)、[0.6.12 发布说明](docs/release-0.6.12.md)、[0.6.11 发布说明](docs/release-0.6.11.md)、[Antigravity 额度](#antigravity-额度)和 [Claude CLI 使用说明](docs/claude-cli-usage.md)。模型费率更新依据保留在 [2026-11-01 更新说明](docs/update-2026-11-01.md)。
+当前版本 **0.6.15** 将可识别归属的 T3 Code worktree 用量计入所属项目，减少「三运行时」项目排行中的重复条目。参见 [0.6.15 发布说明](docs/release-0.6.15.md)、[0.6.14 发布说明](docs/release-0.6.14.md)、[0.6.13 发布说明](docs/release-0.6.13.md)、[0.6.12 发布说明](docs/release-0.6.12.md)、[0.6.11 发布说明](docs/release-0.6.11.md)、[Antigravity 额度](#antigravity-额度)和 [Claude CLI 使用说明](docs/claude-cli-usage.md)。最新模型与定价依据见 [2026-12-12 费率更新](docs/update-2026-12-12.md)。
 
 ## 仓库迁移与隐私说明
 
@@ -33,7 +33,7 @@ codexU Windows 参考 [shanggqm/codexU](https://github.com/shanggqm/codexU) 的�
 - Claude 额度采集：自动读取 Windows Claude Desktop 的本地用量历史，显示五小时／七天采样百分比及采样时间；历史文件不提供重置时间或套餐，不能据此推算。终端 Claude Code 仍可通过 `tools/claude-statusline-snapshot.mjs` 接入带重置时间的 statusLine 快照。两来源按真实采样时间整份选择，历史采样不参与额度提醒或耗尽预测；没有有效来源时显示 `--`。详见下文「Claude 额度接入」。
 - 金额概览恢复 v0.6.0 的本月 API 等效金额、订阅费用对比和月末预测。保留按用量发生日期和适用费率核算、缺失费率与未知分项的处理修复。金额不是 API 账单或订阅实际扣费；所有金额使用美元，默认 1,000 点 = US$40。
 - 缓存写入按来源可观测字段计价：Claude transcript 的 5 分钟档为基础输入价的 1.25 倍、1 小时档为 2 倍；新版 Codex 日志已有缓存写入总量，但未可靠提供 OpenAI 30 分钟／12 小时拆分，因此这部分仍随普通输入估算，不伪造分档写入明细。
-- 版本化费率目录：设置页可按模型和生效日期维护历史费率版本，记录来源／目录版本，导入、导出或恢复内置目录。当前目录 `2026.11.2` 共 46 行，新增 GPT-6.2 Astra、GPT-6.2 Sol（11 月 17 日起）以及 Claude Fable 5.2、Mythos 5.2（11 月 9 日起），Codex 自动审查 `codex-auto-review` 按 0 计价。保留历史价格、Daybreak 定义、自定义价格和固定目录。金额继续按 API Standard／短上下文基础价估算；GPT-6.2 的 272K 以上长上下文、Haiku 5.5 的 100K 单次输入分档、Fast／Ultrafast、区域附加费等不能用每日汇总推断。新价格与来源见 [2026-11-27 费率更新](docs/update-2026-11-27.md)，此前的核算限制见 [2026-11-01 更新说明](docs/update-2026-11-01.md)。
+- 版本化费率目录支持按模型和生效日期维护、导入、导出或恢复费率。当前目录 `2026.12.1` 共 65 行，覆盖 GPT-6.3 Astra、GPT-6 专业模型、Claude Fable 5.2、Mythos 5.2 和 Gemini 4 系列。GPT-5.6 Sol 与 Gemini 4 Argon、Carbon 从 12 月 1 日起按标准价估算。历史用量按发生日期核算，优先使用自定义价格和已固定的供应商目录。详见 [12 月费率更新](docs/update-2026-12-12.md) 和 [11 月费率更新](docs/update-2026-11-27.md)。
 - 订阅月费可识别明确的 ChatGPT Pro 100／200／500 档；本机仅给出 `pro` 时改用设置中的手动备用金额，并说明无法可靠推断档位。
 - Claude Token 统计范围限于本机可读取的 Code 日志，不包含 Desktop 的全部聊天或云端 Cowork；额度百分比则来自单独的本地额度来源。数据范围与限制见 [Claude Desktop 接入说明](docs/claude-desktop-usage.md)。
 - 恢复 v0.6.0 的新配置默认值：开启额度不足、额度刷新和耗尽预测通知，金额阈值为 0，费率覆盖阈值为 80%。已有配置中明确关闭的通知或设为 0 的阈值继续保留；未知模型或未归属历史差额不会误报为需要补充费率。
@@ -203,7 +203,7 @@ statusLine 和 Desktop 用量历史都**没有订阅账单金额**。在「设�
 
 Google 按模型组提供独立额度窗口。页面以 CLI 返回的分组和窗口为准，Antigravity 额度不计入 Codex 与 Claude 的用量和费用汇总。[官方用量说明](https://antigravity.google/docs/cli/commands/usage) · [官方 CLI 安装说明](https://antigravity.google/docs/getting-started?tab=cli)
 
-Antigravity 的用量单独统计：「三运行时」页的 Token 合计和项目合并排行包含 Antigravity 保存在本机的对话记录（含通过 T3 Code 运行时的记录）。应用只读取这些文件，不启动 `agy`、不访问网络。Gemini 模型暂无内置费率，其 Token 不计入费用，可在费率编辑器中自行添加；一段对话的用量按它最后修改的日期计入。
+「三运行时」页的 Token 合计和项目排行包含 Antigravity 保存在本机的对话记录（含通过 T3 Code 运行的记录）。读取本地用量无需启动 `agy` 或联网。Gemini 4 Argon、Carbon、Hydrogen 和 Neon 按 Google 公布的付费 Standard 价估算。统计将普通输入与缓存读取合并为总输入，按各自费率计价。整段对话按最后修改日期归入当日。订阅回本仅比较 Codex 与 Claude Code。
 
 ## 隐私
 

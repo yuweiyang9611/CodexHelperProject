@@ -87,7 +87,8 @@ describe('HostBridge transport selection', () => {
     const request = host.request<RateCatalogSnapshot>('rates.getCatalog')
     await vi.advanceTimersByTimeAsync(180)
     const catalog = await request
-    expect(catalog.builtIn).toMatchObject({ catalogVersion: '2026.11.1', publishedOn: '2026-11-01', rateCount: 41 })
+    expect(catalog.builtIn).toMatchObject({ catalogVersion: '2026.12.1', publishedOn: '2026-12-12', rateCount: 65 })
+    expect(catalog.builtInRates).toHaveLength(catalog.builtIn.rateCount)
     for (const [model, input, cached, output] of [
       ['gpt-6-sol', 50, 5, 250], ['gpt-6-luna', 2.5, 0.25, 12.5],
     ] as const) {
@@ -102,6 +103,9 @@ describe('HostBridge transport selection', () => {
   })
 
   it.each([
+    ['gpt-6.3-astra', '2026-12-10', '2026-12-11', 200, 10, 1000, '2026.12.1'],
+    ['gpt-6.3-astra-healthcare', '2026-12-10', '2026-12-11', 200, 10, 1000, '2026.12.1'],
+    ['gemini-4-neon', '2026-11-17', '2026-11-18', 75, 3.75, 375, 'google-2026.12.1'],
     ['gpt-6.1-terra', '2026-10-25', '2026-10-26', 25, 1.25, 125, '2026.11.1'],
     ['gpt-6-rosalind', '2026-10-29', '2026-10-30', 375, 37.5, 1875, '2026.11.1'],
     ['claude-haiku-5-5', '2026-10-06', '2026-10-07', 2.5, 0.25, 12.5, 'anthropic-2026.11.1'],

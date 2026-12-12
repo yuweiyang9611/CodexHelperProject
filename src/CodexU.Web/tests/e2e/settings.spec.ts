@@ -11,7 +11,7 @@ async function openRateEditor(page: import('@playwright/test').Page) {
 test('current catalog models seed their official prices in the settings editor', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'chromium-dark-100')
   await openDemo(page, testInfo)
-  await page.clock.setFixedTime(new Date('2026-11-01T12:00:00+09:00'))
+  await page.clock.setFixedTime(new Date('2026-12-12T12:00:00+09:00'))
   await openTab(page, 'diagnostics')
   await openRateEditor(page)
   await page.getByRole('button', { name: '添加费率版本' }).click()
@@ -22,7 +22,10 @@ test('current catalog models seed their official prices in the settings editor',
     ['gpt-6.1-sol', ['50', '2.5', '250']], ['gpt-rosalind-research', ['125', '12.5', '625']],
     ['claude-fable-5-1', ['250', '6.25', '1250']], ['claude-mythos-5-1', ['250', '6.25', '1250']],
     ['claude-opus-5-5', ['100', '5', '500']], ['claude-sonnet-5-5', ['50', '2.5', '250']],
-    ['gpt-6.1-terra', ['25', '1.25', '125']], ['gpt-6-rosalind', ['375', '37.5', '1875']],
+    ['gpt-6.1-terra', ['25', '1.25', '125']], ['gpt-6-rosalind', ['250', '25', '1250']],
+    ['gpt-6.3-astra', ['200', '10', '1000']], ['gpt-6.2-sol', ['50', '2.5', '250']],
+    ['gpt-5.6-sol', ['125', '12.5', '750']], ['claude-fable-5-2', ['200', '5', '1000']],
+    ['gemini-4-neon', ['75', '3.75', '375']], ['gemini-4-carbon', ['100', '5', '500']],
     ['claude-haiku-5-5', ['2.5', '0.25', '12.5']],
     ['claude-sonnet-5', ['50', '5', '250']],
   ] as const) {

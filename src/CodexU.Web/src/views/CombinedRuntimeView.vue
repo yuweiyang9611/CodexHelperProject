@@ -103,7 +103,7 @@ onMounted(() => void store.loadCombined())
     </div>
 
     <template v-if="summary">
-      <p class="combined-statistics-scope">用量与项目排行统计 Codex、Claude Code 与 Antigravity；Gemini 暂无费率，费用估算下限、订阅月费与耗尽预测仅含 Codex 与 Claude Code。</p>
+      <p class="combined-statistics-scope">用量和项目排行包含 Codex、Claude Code 与 Antigravity。订阅成本、回本倍数和耗尽预测仅计算 Codex 与 Claude Code。</p>
       <article class="combined-card glass-card">
         <h2>合计本机原始用量</h2>
         <div class="combined-metrics">
