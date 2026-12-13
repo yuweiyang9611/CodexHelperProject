@@ -201,8 +201,8 @@ foreach ($removedWebView2Gate in @(
 if (@($sidecarProject.SelectNodes('//*[local-name()="RuntimeFrameworkVersion"]')).Count -ne 0) {
     throw 'The self-contained Sidecar must not pin RuntimeFrameworkVersion; it ships the runtime that comes with the building SDK.'
 }
-if ([string]$electronManifest.devDependencies.'@electron/packager' -ne '20.3.0') {
-    throw 'Electron Packager must stay exactly pinned to the reviewed 20.3.0 release.'
+if ([string]$electronManifest.devDependencies.'@electron/packager' -ne '20.3.1') {
+    throw 'Electron Packager must stay exactly pinned to the reviewed 20.3.1 release.'
 }
 if ($null -ne $electronManifest.devDependencies.'@electron-forge/cli' -or
     $null -ne $electronManifest.devDependencies.'@electron-forge/maker-zip') {
