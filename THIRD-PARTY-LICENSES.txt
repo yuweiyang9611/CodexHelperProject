@@ -35,7 +35,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 Components:
-- npm: csstype 3.2.3 [LICENSE]
+- npm: csstype 3.2.4 [LICENSE]
 
 Copyright (c) 2017-2018 Fredrik Nicol
 
@@ -59,16 +59,16 @@ SOFTWARE.
 
 ==============================================================================
 Components:
-- npm: @vue/compiler-core 3.5.45 [LICENSE]
-- npm: @vue/compiler-dom 3.5.45 [LICENSE]
-- npm: @vue/compiler-sfc 3.5.45 [LICENSE]
-- npm: @vue/compiler-ssr 3.5.45 [LICENSE]
-- npm: @vue/reactivity 3.5.45 [LICENSE]
-- npm: @vue/runtime-core 3.5.45 [LICENSE]
-- npm: @vue/runtime-dom 3.5.45 [LICENSE]
-- npm: @vue/server-renderer 3.5.45 [LICENSE]
-- npm: @vue/shared 3.5.45 [LICENSE]
-- npm: vue 3.5.45 [LICENSE]
+- npm: @vue/compiler-core 3.5.47 [LICENSE]
+- npm: @vue/compiler-dom 3.5.47 [LICENSE]
+- npm: @vue/compiler-sfc 3.5.47 [LICENSE]
+- npm: @vue/compiler-ssr 3.5.47 [LICENSE]
+- npm: @vue/reactivity 3.5.47 [LICENSE]
+- npm: @vue/runtime-core 3.5.47 [LICENSE]
+- npm: @vue/runtime-dom 3.5.47 [LICENSE]
+- npm: @vue/server-renderer 3.5.47 [LICENSE]
+- npm: @vue/shared 3.5.47 [LICENSE]
+- npm: vue 3.5.47 [LICENSE]
 
 The MIT License (MIT)
 
@@ -182,7 +182,7 @@ SOFTWARE.
 
 ==============================================================================
 Components:
-- Electron: electron 45.4.1 [LICENSE]
+- Electron: electron 45.7.0 [LICENSE]
 
 Copyright (c) Electron contributors
 Copyright (c) 2013-2020 GitHub Inc.
@@ -268,7 +268,7 @@ END OF TERMS AND CONDITIONS
 
 ==============================================================================
 Components:
-- npm: postcss 8.5.32 [LICENSE]
+- npm: postcss 8.5.34 [LICENSE]
 
 The MIT License (MIT)
 
@@ -632,7 +632,7 @@ SOFTWARE.
 
 ==============================================================================
 Components:
-- npm: source-map-js 1.2.2 [LICENSE]
+- npm: source-map-js 1.3.0 [LICENSE]
 
 Copyright (c) 2009-2011, Mozilla Foundation and contributors
 All rights reserved.
